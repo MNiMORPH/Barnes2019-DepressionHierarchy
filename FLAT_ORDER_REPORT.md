@@ -111,6 +111,8 @@ terraces 0.18 against 0.21; one plain 0.19 against 0.25.
 
 ## Choices for Andy to confirm
 
+**Confirmed, both (Andy, 2026-12-26: "Yes to both").**
+
 1. Of two fronts that reach a flat, the one from the higher ground gets it. This is what Barnes's queue did and what WTM's
    references were made with. It is not the rule for sills, by which water goes to the lower ground.
 2. Land at the ocean's level beside the ocean drains to it, where the old code made it a depression of no depth.
