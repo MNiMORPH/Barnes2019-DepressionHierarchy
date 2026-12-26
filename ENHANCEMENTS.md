@@ -335,7 +335,9 @@ the stitch `record()` lacked the mpi's explicit lower-out_cell tie-break, making
 order-dependent (intra-before-seam) — fixed first in `2948000` (MATCH 72→75; kerry_test4 splits 3/8/9
 DIFFER→MATCH, previously **misattributed** to the Richard-coordinated tie-break class). The cross-rank
 gather-merge `mrg()` keeps its own copy of the tie-break (a distinct reduction over already-reduced ORecs,
-not a cell scan) — left as is. **Originally identified** 2026-07-28 while fixing the NoData-as-ocean inf
+not a cell scan) — left as is. (2026-12-26: no longer. The order of two sills is now defined once, in
+`include/dephier/sill.hpp`, and the serial flood, `ConstructHierarchy`, the shared scan, and `mrg()` all use it; an
+`Outlet` cannot be made without it.) **Originally identified** 2026-07-28 while fixing the NoData-as-ocean inf
 bug (ENH-2).
 
 **Type:** refactor / correctness-hardening.

@@ -7,6 +7,11 @@ implementation already exists — but it waits, being independent of the paralle
 
 ---
 
+**Update (2026-12-26):** built for the network path. `GetNetworkDepressionHierarchy`
+(`include/dephier/network_hierarchy.hpp`) weights by a per-cell area, and a raster given to it through
+`NetworkOfRaster` gets area-weighted volumes. The raster and distributed paths
+(`GetDepressionHierarchy`, `tools/`) still take unit cells, and the port below stays parked for them.
+
 **Status:** parked / design ready (2026-07-28). **Not new work** — the area-weighted formulation is
 already implemented and validated in **WTM** (our own lineage; see Provenance). This is a **port** of
 WTM's `cell_area` interface into *this* repo's (distributed) DH, plus one widening (per-row → per-cell)

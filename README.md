@@ -96,6 +96,32 @@ following output files:
 
 `<Ocean Level>` is the elevation of the ocean within the dataset All cells having this elevation are considered to be part of the ocean.
 
+Depression hierarchy of a network of cells
+==========================================
+
+The hierarchy does not need a raster. `GetNetworkDepressionHierarchy` (in
+`include/dephier/network_hierarchy.hpp`) takes any network of cells: each cell's
+elevation, area, and neighbors, and the **exits** where water leaves. It needs no ocean
+cells and no full grid, so it can take an irregular watershed with outlets on its edge.
+Volumes are weighted by cell area. `include/dephier/network_of_cells.hpp` makes a network
+from a list of rectangular cells or from a raster; a raster, as a network, has the
+hierarchy that `GetDepressionHierarchy` gives it. Header-only, C++20, no GDAL.
+
+    #include <dephier/network_of_cells.hpp>
+    namespace dh = richdem::dephier;
+
+    // Six cells in a row. Water leaves past the left end above 3 m, and to the sea past the right end.
+    dh::ListedCells cells{{0,1,2,3,4,5}, {0,0,0,0,0,0}, {3,1,5,2,4,3.5}, {1,1,1,1,1,1}, {0,0,0,0,0,0}};
+    const auto net = dh::NetworkOfCells(cells, [](int x, int y, float ground){
+      if(y!=0) return dh::Exit{};                              // a wall
+      return x<0 ? dh::Exit{2, 3.0f} : dh::Exit{1, 0.0f};      // {a kind that you choose, level in m}
+    });
+    const auto h = dh::GetNetworkDepressionHierarchy(net);     // h.deps, h.label, h.receiver, h.spill_leaves_by, ...
+
+Which way does a full depression spill when several sills tie? In every build here
+(raster, network, tiled, and MPI), over the one with the lowest ground beyond it. The
+rule is defined once, in `include/dephier/sill.hpp`.
+
 Distributed (parallel) build — worked example: Corsica
 ======================================================
 
