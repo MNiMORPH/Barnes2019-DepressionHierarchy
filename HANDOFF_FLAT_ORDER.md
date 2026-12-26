@@ -61,7 +61,7 @@ Cost: the current per-bucket sort was measured (RICHARD_REVIEW_NOTES, item 2's p
 2. **Box invariance:** the 12-box test passes as now (0 cells differ).
 3. **Tiled and MPI against serial:** 146 of 146 with the flat-partition replay, every fixture and split, and the random
    whole-number grids 60 of 60. This is the hard part: the flat replay (`DH_FLAT_PARTITION_REPLAY`, `tools/dh_flats.hpp`,
-   `flat_partition_replay_proof`) reproduces serial's flat labelling, so a new serial order needs the replay to follow.
+   `flat_partition_replay_proof`) reproduces serial's flat labeling, so a new serial order needs the replay to follow.
    If the new order cannot be reproduced across tiles, stop and report before changing the replay's guarantees.
 4. **WTM's fixtures:** with the new order, the vendored copy should give WTM's old hierarchy on the synthetic flats
    wherever the old one was not itself a tie broken by position. WTM's session will measure that by re-vendoring
