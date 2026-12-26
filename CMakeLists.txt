@@ -250,6 +250,12 @@ if(USE_GDAL AND GDAL_FOUND)
            COMMAND flat_partition_replay_proof.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/kerry_test10.dem 0)
   set_tests_properties(flat_partition_replay_proof PROPERTIES PASS_REGULAR_EXPRESSION "PARTITION-MATCH")
 
+  # A pit at cell 0, whose number was once also the replay's label for the ocean: the depression was lost.
+  add_test(NAME mpi_pit_at_first_cell
+           COMMAND dephier_mpi.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/pit_at_first_cell.dem -9999 4)
+  set_tests_properties(mpi_pit_at_first_cell PROPERTIES
+                       ENVIRONMENT "DH_FLAT_PARTITION_REPLAY=1" PASS_REGULAR_EXPRESSION "MPI-TREE-MATCH ")
+
   # Lever C core: the distributed-shape flat-label algorithm reproduces serial's partition. kerry_test5
   # split 3,6 (3 tiles, 16-wide straddling flat) is a good multi-seam exercise; exit 0 iff DIST-PARTITION-MATCH.
   add_test(NAME flat_label_distributed

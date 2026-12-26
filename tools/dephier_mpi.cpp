@@ -30,6 +30,7 @@
 #include "dh_collapse.hpp"    // CollapseSeamArtifacts            (shared with the stitch)
 #include "dh_flats.hpp"       // ResolveFlatFlowdirs[_*]        (shared with the stitch)
 #include "dh_outlets.hpp"     // OutletDB / outlet_scan_*         (shared with the stitch, ENH-5)
+#include "dh_replay.hpp"      // ReplayFloodLabels               (shared with the stitch)
 
 #include <dephier/dephier.hpp>
 #include <richdem/common/Array2D.hpp>
@@ -439,43 +440,23 @@ static void reconcile_flats(RankCtx &ctx, dh_label_t n_global_r0){
           for(int y=0;y<H;y++){ e[y]=b.e[(size_t)c2*H+y]; o[y]=b.o[(size_t)c2*H+y]; g[y]=b.g[(size_t)c2*H+y]; }
           colE[gx]=std::move(e); colO[gx]=std::move(o); colG[gx]=std::move(g); } };
 
-      // Windowed pit-index replay over the columns currently held ([Lw,Rw)). Label = basin PIT's GLOBAL cell
+      // Windowed replay over the columns currently held ([Lw,Rw)). Label = basin PIT's GLOBAL cell
       // index (namespace-free, consistent across tiles). Dense result over the window.
-      const auto replay=[&](int Lw,int Rw)->std::vector<dh_label_t>{
-        const int ww=Rw-Lw; std::vector<dh_label_t> Pv((size_t)ww*H, dh::NO_DEP);
-        const auto lidx=[&](int gx,int y){ return (size_t)(gx-Lw)*H+y; };
-        const auto inwin=[&](int gx){ return gx>=Lw&&gx<Rw; };
-        const auto isoc=[&](int gx,int y){ return colO.at(gx)[y]!=0; };
-        const auto elev=[&](int gx,int y){ return colE.at(gx)[y]; };
-        std::map<float,std::vector<long>> bk;
-        const auto push=[&](int gx,int y){ bk[elev(gx,y)].push_back((long)y*W+gx); };
-        for(int y=0;y<H;y++) for(int gx=Lw;gx<Rw;gx++){
-          if(isoc(gx,y)){ Pv[lidx(gx,y)]=OCEAN; push(gx,y); continue; }
-          const float e=elev(gx,y); bool lower=false;
-          for(int dy=-1;dy<=1&&!lower;dy++) for(int dx=-1;dx<=1;dx++){ if(!dx&&!dy)continue; int nx=gx+dx,ny=y+dy;
-            if(inwin(nx)&&ny>=0&&ny<H&&elev(nx,ny)<e){ lower=true; break; } }
-          if(!lower) push(gx,y);
-        }
-        while(!bk.empty()){ auto it=bk.begin(); const float e=it->first; std::vector<long> cur=std::move(it->second); bk.erase(it);
-          std::sort(cur.begin(),cur.end());
-          while(!cur.empty()){ const long ci=cur.back(); cur.pop_back(); const int cx=ci%W,cy=ci/W;
-            dh_label_t cl=Pv[lidx(cx,cy)]; if(cl==dh::NO_DEP){ cl=(dh_label_t)ci; Pv[lidx(cx,cy)]=cl; }
-            for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){ if(!dx&&!dy)continue; int nx=cx+dx,ny=cy+dy;
-              if(!inwin(nx)||ny<0||ny>=H) continue; if(Pv[lidx(nx,ny)]!=dh::NO_DEP) continue;
-              Pv[lidx(nx,ny)]=cl; if(elev(nx,ny)==e) cur.push_back((long)ny*W+nx); else bk[elev(nx,ny)].push_back((long)ny*W+nx); } } }
-        return Pv;
+      const auto replay=[&](int Lw,int Rw){
+        return ReplayFloodLabels(Lw, Rw, W, H, [&](int gx,int y){ return colE.at(gx)[y]; },
+                                               [&](int gx,int y){ return colO.at(gx)[y]!=0; });
       };
 
       // Chained (systolic) halo growth + 2-stable convergence. fwdR = band relayed to r+1 (grows its LEFT
       // halo); fwdL = band relayed to r-1 (grows its RIGHT halo). Init = my owned columns. All ranks loop in
       // lockstep (a converged rank keeps relaying for others) until the OR-reduce says no rank wants more.
       Band fwdR=pack(x0,x1), fwdL=pack(x0,x1);
-      std::vector<dh_label_t> finalPv; int finalLw=x0; std::vector<dh_label_t> prevOwned; int stable=0;
+      std::vector<replay_pit_t> finalPv; int finalLw=x0; std::vector<replay_pit_t> prevOwned; int stable=0;
       FlatComm hc{r, ntiles, r>0, r<ntiles-1, TAG_HALO_L, TAG_HALO_R, TAG_HALO_CHG, TAG_HALO_CONT};
       for(int round=0; ; round++){
         const int Lw=colE.begin()->first, Rw=colE.rbegin()->first+1;
         finalPv=replay(Lw,Rw); finalLw=Lw;
-        std::vector<dh_label_t> ow((size_t)w*H);
+        std::vector<replay_pit_t> ow((size_t)w*H);
         for(int y=0;y<H;y++) for(int gx=x0;gx<x1;gx++) ow[(size_t)(gx-x0)*H+y]=finalPv[(size_t)(gx-Lw)*H+y];
         stable = (round>0 && ow==prevOwned) ? stable+1 : 0;
         prevOwned=std::move(ow);
@@ -507,15 +488,15 @@ static void reconcile_flats(RankCtx &ctx, dh_label_t n_global_r0){
       // and the survivor leaf is stamped with the true pit (rb). This is exactly rb2leaf + the pit-stamp the
       // stitch uses -- more robust than v1's `glab(pit)` on tilings where the tile-local pit != the global pit.
       // STEP A: each rank emits (rb at its OWN leaves' pits, that leaf's global label). rb of a leaf pit is an
-      // owned cell -> read from finalPv. A leaf whose pit drains to sea (rb==OCEAN) is dropped (not emitted).
+      // owned cell -> read from finalPv. A leaf whose pit drains to sea (REPLAY_OCEAN) is dropped (not emitted).
       RbLeaf myrl;
       for(dh_label_t k=1;k<deps.size();k++){
         if(deps[k].pit_cell==dh::NO_VALUE) continue;
         int plx,ply; dem.iToxy(deps[k].pit_cell, plx, ply); const int pgx=x0+plx;
         if(pgx<finalLw || pgx>=colE.rbegin()->first+1) continue;                   // pit outside window (cap): skip
-        const dh_label_t rbv = finalPv[(size_t)(pgx-finalLw)*H+ply];
-        if(rbv==OCEAN || (long)rbv>=(long)W*H) continue;
-        myrl.rb.push_back((int64_t)rbv); myrl.leaf.push_back(gmap(k,myoffset));
+        const auto rbv = finalPv[(size_t)(pgx-finalLw)*H+ply];
+        if(rbv==REPLAY_OCEAN) continue;
+        myrl.rb.push_back(rbv); myrl.leaf.push_back(gmap(k,myoffset));
       }
       // STEP B: rank 0 gathers, picks survivor = min leaf per rb + its true-pit stamp, broadcasts the surv map.
       RbLeaf surv;                                                                  // rb[] -> leaf[] (survivor per basin)
@@ -537,10 +518,10 @@ static void reconcile_flats(RankCtx &ctx, dh_label_t n_global_r0){
       for(int y=0;y<H;y++) for(int lx=0;lx<w;lx++){
         const int gx=x0+lx;
         if(colO.at(gx)[y]){ gc_owned(lx,y)=OCEAN; continue; }
-        const dh_label_t Pl=finalPv[(size_t)(gx-finalLw)*H+y];
+        const auto Pl=finalPv[(size_t)(gx-finalLw)*H+y];
         dh_label_t s;
-        if(Pl==OCEAN || (long)Pl>=(long)W*H) s=OCEAN;
-        else { auto it=survmap.find((int64_t)Pl); s = (it!=survmap.end()) ? it->second : glab_pc(lx,y); }
+        if(Pl==REPLAY_OCEAN) s=OCEAN;
+        else { auto it=survmap.find(Pl); s = (it!=survmap.end()) ? it->second : glab_pc(lx,y); }
         gc_owned(lx,y)=s;
         if(s!=OCEAN) used_local.insert(s);
       }

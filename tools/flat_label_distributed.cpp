@@ -12,6 +12,7 @@
 //     straddling basin carries the SAME label from every tile whose halo reaches its pit -- NO seam stitch /
 //     union-find is needed; the assembled partition is just each cell's owning-tile pit-label.
 //   compare: assembled vs serial's partition (namespace-free bijection).
+#include "dh_replay.hpp"
 #include <dephier/dephier.hpp>
 #include <richdem/common/Array2D.hpp>
 #include <algorithm>
@@ -37,42 +38,20 @@ int main(int argc, char**argv){
   const int ntiles=bounds.size()-1;
   const auto tile_of=[&](int x){ int t=0; while(t+1<(int)bounds.size()&&x>=bounds[t+1])t++; return t; };
 
-  // Windowed pit-up flood-label replay over columns [xlo,xhi), GLOBAL-index pop order. Fresh namespace.
-  const auto replay_window=[&](int xlo,int xhi)->rd::Array2D<dh_label_t>{
+  // Windowed replay over columns [xlo,xhi). A straddling basin gets the SAME label from every tile that reaches its
+  // pit (no union-find needed).
+  struct Window { std::vector<replay_pit_t> label; int x0, H; replay_pit_t operator()(int x,int y) const { return label[(std::size_t)(x-x0)*H+y]; } };
+  const auto replay_window=[&](int xlo,int xhi)->Window{
     xlo=std::max(0,xlo); xhi=std::min(W,xhi);
-    rd::Array2D<dh_label_t> r(W,H,NO_DEP);
-    std::map<float,std::vector<long>> buckets;
-    const auto inwin=[&](int x){ return x>=xlo&&x<xhi; };
-    const auto push=[&](int x,int y){ buckets[dem(x,y)].push_back((long)y*W+x); };
-    for(int y=0;y<H;y++) for(int x=xlo;x<xhi;x++){
-      if(is_ocean(x,y)){ r(x,y)=OCEAN; push(x,y); continue; }
-      const float e=dem(x,y); bool lower=false;
-      for(int dy=-1;dy<=1&&!lower;dy++) for(int dx=-1;dx<=1;dx++){ if(!dx&&!dy)continue; int nx=x+dx,ny=y+dy;
-        if(inwin(nx)&&dem.inGrid(nx,ny)&&dem(nx,ny)<e){ lower=true; break; } }
-      if(!lower) push(x,y);
-    }
-    while(!buckets.empty()){
-      auto it=buckets.begin(); const float e=it->first;
-      std::vector<long> cur=std::move(it->second); buckets.erase(it);
-      std::sort(cur.begin(),cur.end());
-      while(!cur.empty()){ const long ci=cur.back(); cur.pop_back(); const int cx=ci%W, cy=ci/W;
-        // Label a basin by its PIT's GLOBAL cell index -- namespace-free and consistent across tiles, so a
-        // straddling basin gets the SAME label from every tile that reaches its pit (no union-find needed).
-        dh_label_t cl=r(cx,cy); if(cl==NO_DEP){ cl=(dh_label_t)ci; r(cx,cy)=cl; }
-        for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){ if(!dx&&!dy)continue; int nx=cx+dx,ny=cy+dy;
-          if(!inwin(nx)||!dem.inGrid(nx,ny)||r(nx,ny)!=NO_DEP) continue;
-          r(nx,ny)=cl; if(dem(nx,ny)==e) cur.push_back((long)ny*W+nx); else buckets[dem(nx,ny)].push_back((long)ny*W+nx); }
-      }
-    }
-    return r;
+    return {ReplayFloodLabels(xlo, xhi, W, H, [&](int x,int y){ return dem(x,y); }, is_ocean), xlo, H};
   };
 
   // Per-tile adaptive-halo converged window labelling.
-  std::vector<rd::Array2D<dh_label_t>> Wt(ntiles);
+  std::vector<Window> Wt(ntiles);
   std::vector<int> used_halo(ntiles,0);
   // owned pit-labels unchanged between two window labellings, over columns [o0,o1)? (pit index is GLOBAL,
   // so a raw equality test is namespace-free.)
-  const auto owned_stable=[&](const rd::Array2D<dh_label_t>&P,const rd::Array2D<dh_label_t>&C,int o0,int o1){
+  const auto owned_stable=[&](const Window&P,const Window&C,int o0,int o1){
     for(int y=0;y<H;y++) for(int x=o0;x<o1;x++){ if(is_ocean(x,y))continue; if(P(x,y)!=C(x,y)) return false; }
     return true; };
   const int hmax=W;
@@ -82,11 +61,11 @@ int main(int argc, char**argv){
     const int o0=bounds[t], o1=bounds[t+1];
     if(full){ Wt[t]=replay_window(0,W); used_halo[t]=W; continue; }
     int h=std::min(2,hmax);
-    rd::Array2D<dh_label_t> prev = replay_window(o0-h,o1+h);   // start at halo 2 (flowdir pattern)
+    Window prev = replay_window(o0-h,o1+h);   // start at halo 2 (flowdir pattern)
     int stable_run=0;
     while(h<hmax){
       const int h2=std::min(h*2,hmax);
-      rd::Array2D<dh_label_t> cur = replay_window(o0-h2,o1+h2);
+      Window cur = replay_window(o0-h2,o1+h2);
       const bool same = owned_stable(prev,cur,o0,o1);
       prev=std::move(cur); h=h2;                               // ALWAYS advance to the larger window
       stable_run = same ? stable_run+1 : 0;
@@ -105,9 +84,9 @@ int main(int argc, char**argv){
   rd::Array2D<int8_t> s_fd(W,H,rd::NO_FLOW);
   dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, s_label, s_fd);
 
-  std::map<dh_label_t,dh_label_t> s2r, r2s; long land=0, conf=0;
+  std::map<dh_label_t,replay_pit_t> s2r{{OCEAN,REPLAY_OCEAN}}; std::map<replay_pit_t,dh_label_t> r2s{{REPLAY_OCEAN,OCEAN}}; long land=0, conf=0;
   for(int y=0;y<H;y++) for(int x=0;x<W;x++){ if(is_ocean(x,y))continue; land++;
-    const dh_label_t s=s_label(x,y), r=plab(x,y);
+    const dh_label_t s=s_label(x,y); const auto r=plab(x,y);
     auto ia=s2r.find(s); if(ia==s2r.end())s2r[s]=r; else if(ia->second!=r)conf++;
     auto ib=r2s.find(r); if(ib==r2s.end())r2s[r]=s; else if(ib->second!=s)conf++; }
   int maxhalo=0; for(int h:used_halo) maxhalo=std::max(maxhalo,h);
