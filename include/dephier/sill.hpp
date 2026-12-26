@@ -1,0 +1,73 @@
+//WHERE WATER CROSSES FROM ONE DEPRESSION INTO ANOTHER, and which of two crossings it
+//takes first.
+//
+//Every build of the hierarchy (raster, tiled, MPI, network) asks the same two
+//questions: of all the places where water can cross from one depression into a
+//certain other, which does it use; and of all the crossings, which comes first. Both
+//are answered here, once, by the order of `Sill`. An `Outlet` can be made only from a
+//`Sill`, so code that leaves out one of the keys does not compile.
+//
+//THE ORDER:
+//  1. `out_elev`: the water reaches the lower sill first.
+//  2. `beyond_elev`: of sills at one elevation, it goes over the one with the lower
+//     ground beyond.
+//  3. `out_cell`: of sills that agree in both, the one with the lower cell number.
+//     This is a matter of position, not of physics. In row-major order it does not
+//     depend on the box the terrain was cut out with, on the tiling, or on the order
+//     in which the flood arrived.
+//The sort in ConstructHierarchy adds the pit cells of the two depressions, for
+//crossings between different pairs that agree in all three.
+//
+//A CROSSING HAS A DIRECTION, because what lies beyond the sill depends on the side the
+//water comes from. A rim cell belongs to one of the two depressions. Water that leaves
+//the depression that owns it lands on the neighbor's cell. Water that enters over it
+//runs on as the rim cell's own water does. The lower of the two cells that touch is
+//the ground beyond in the first case only; in the second it is ground that the water
+//has just left.
+#pragma once
+
+namespace richdem::dephier {
+
+template<class elev_t, class cell_t>
+struct Sill {
+  elev_t out_elev;    //Elevation that the water must reach to cross
+  elev_t beyond_elev; //Elevation of the ground it comes to when it has crossed
+  cell_t out_cell;    //The cell it stands on when it crosses
+
+  friend bool operator<(const Sill &a, const Sill &b){
+    if(a.out_elev   !=b.out_elev   ) return a.out_elev   <b.out_elev;
+    if(a.beyond_elev!=b.beyond_elev) return a.beyond_elev<b.beyond_elev;
+    return a.out_cell<b.out_cell;
+  }
+  friend bool operator==(const Sill &a, const Sill &b){
+    return a.out_elev==b.out_elev && a.beyond_elev==b.beyond_elev && a.out_cell==b.out_cell;
+  }
+};
+
+//Water crosses from cell `from` to cell `to`, which touch. The sill is the higher of
+//the two; of two at one elevation, the one with the lower number, so that both
+//directions name the same cell. `onward_of_to` is the elevation that the water of `to`
+//runs to: that of the cell that receives it, or its own for a pit or the ocean, where
+//it stays.
+template<class elev_t, class cell_t>
+Sill<elev_t,cell_t> SillCrossed(
+  const elev_t elev_from, const cell_t from,
+  const elev_t elev_to,   const cell_t to,
+  const elev_t onward_of_to
+){
+  if(elev_from>elev_to)
+    return {elev_from, elev_to, from};
+  return {elev_to, onward_of_to, (elev_from==elev_to && from<to) ? from : to};
+}
+
+//Keep, for each pair of depressions and direction, the first sill that water crosses.
+//`table` is any map from such a pair to a Sill. The result does not depend on the order
+//of the calls.
+template<class Table, class Pair, class elev_t, class cell_t>
+void KeepLowestSill(Table &table, const Pair &pair, const Sill<elev_t,cell_t> &sill){
+  const auto [known, is_new] = table.try_emplace(pair, sill);
+  if(!is_new && sill<known->second)
+    known->second = sill;
+}
+
+}

@@ -65,9 +65,9 @@ using dh::OCEAN;
 using dh::NO_DEP;
 using dh::BOUNDARY;
 
-// Outlet DB key/value: one entry per depression pair -> (outlet elevation, outlet cell index).
+// Outlet DB key/value: one entry per depression pair and direction (from, to) -> its lowest sill (cells by global index).
 using OutKey = std::pair<dh_label_t,dh_label_t>;
-using OutVal = std::pair<float,int64_t>;
+using OutVal = dh::Sill<float,int64_t>;
 
 // ---- small helpers (shared with the in-process stitch; kept identical) ----
 static rd::Array2D<float> extract_cols(const rd::Array2D<float> &full, int x0, int x1){
@@ -117,14 +117,15 @@ struct CellLab{ int32_t gx,gy; dh_label_t label;
                 template<class Ar> void serialize(Ar &ar){ ar(gx,gy,label); } };
 
 // Outlet-set messages (eng-doc component 4).
-//   ResStrip -- a resolved edge column {global label, elevation, noData flag}, exchanged so a
+//   ResStrip -- a resolved edge column {global label, elevation, noData flag, elevation its water runs
+//               on to (OnwardElev, which needs the neighbour's next column)}, exchanged so a
 //               rank can run Barnes' HandleEdge across its seam without the neighbour's interior.
-//   ORec     -- one reduced outlet-DB entry: a depression pair + the outlet (higher-of-pair
-//               elevation and its cell). O(#local depression-adjacencies) per rank, not O(N/P).
-struct ResStrip{ std::vector<dh_label_t> label; std::vector<float> elev; std::vector<uint8_t> nodata;
-                 template<class Ar> void serialize(Ar &ar){ ar(label,elev,nodata); } };
-struct ORec    { dh_label_t depa, depb; float oelev; int64_t ocell;
-                 template<class Ar> void serialize(Ar &ar){ ar(depa,depb,oelev,ocell); } };
+//   ORec     -- one reduced outlet-DB entry: a depression pair and direction + the lowest sill that
+//               water crosses that way. O(#local depression-adjacencies) per rank, not O(N/P).
+struct ResStrip{ std::vector<dh_label_t> label; std::vector<float> elev; std::vector<uint8_t> nodata; std::vector<float> onward;
+                 template<class Ar> void serialize(Ar &ar){ ar(label,elev,nodata,onward); } };
+struct ORec    { dh_label_t from, to; OutVal sill;
+                 template<class Ar> void serialize(Ar &ar){ ar(from,to,sill.out_elev,sill.beyond_elev,sill.out_cell); } };
 
 // A rank's per-cell grid slices, gathered to rank 0 under real MPI so the FULL per-cell verification
 // (not just the tree) can run there. Array2D has no cereal serializer, so ship the raw row-major data
@@ -572,6 +573,9 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
   const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, W=ctx.W, H=ctx.H, ntiles=ctx.ntiles;
   auto& dem=ctx.dem; auto& glab_pc=ctx.glab_pc; const auto& bounds=ctx.bounds;
     c::CommBarrier();                                            // separate the conduit gather from this one
+    // Where a cell's water runs on to, over own columns; the halos supply the neighbours across a seam.
+    const auto onward_own = [&](int x,int y){ return OnwardElev(x,y,W,H, [&](int a,int b){ return ctx.elev(a,b); },
+                                                                     [&](int a,int b){ return ctx.is_ocean(a,b); }); };
     // Intra-tile outlet DB via the shared scan (dh_outlets.hpp, ENH-5): adjacencies whose neighbour is in
     // THIS tile (own columns only). Accessors take GLOBAL (x,y) and map to this tile's local arrays.
     OutletDB<int64_t> myintra;
@@ -580,14 +584,14 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
       const auto elev   = [&](int x,int y){ return dem(x-x0,y); };
       const auto cidx   = [&](int x,int y){ return (int64_t)y*W+x; };
       const auto nodata = [&](int x,int y){ return dem.isNoData(x-x0,y); };
-      OutletScanIntra(myintra, x0, x1, W, H, label, elev, cidx, nodata,
+      OutletScanIntra(myintra, x0, x1, W, H, label, elev, cidx, nodata, onward_own,
                         [&](int /*x*/,int nx){ return nx>=x0 && nx<x1; });  // same tile == own columns
     }
     // HandleEdge across seams: send my LEFT edge column (resolved) to r-1; each rank runs the
     // match for its RIGHT seam using the neighbour's LEFT-edge strip. O(H) per seam.
     if(r>0){
-      ResStrip s; s.label.resize(H); s.elev.resize(H); s.nodata.resize(H);
-      for(int y=0;y<H;y++){ s.label[y]=glab_pc(0,y); s.elev[y]=dem(0,y); s.nodata[y]=dem.isNoData(0,y); }
+      ResStrip s; s.label.resize(H); s.elev.resize(H); s.nodata.resize(H); s.onward.resize(H);
+      for(int y=0;y<H;y++){ s.label[y]=glab_pc(0,y); s.elev[y]=dem(0,y); s.nodata[y]=dem.isNoData(0,y); s.onward[y]=onward_own(x0,y); }
       c::CommSend(s, r-1, TAG_RES_LEFT);
     }
     OutletDB<int64_t> myedgedb;
@@ -596,14 +600,14 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
       const int cA=x1-1, cB=bounds[r+1];                        // own right edge / neighbour left edge (x1)
       // Side A = my own right-edge column (local arrays); side B = the neighbour's exchanged LEFT-edge strip.
       OutletScanSeam(myedgedb, H,
-        [&](int y){return glab_pc(cA-x0,y);},[&](int y){return dem(cA-x0,y);},[&](int y){return (int64_t)y*W+cA;},[&](int y){return dem.isNoData(cA-x0,y);},
-        [&](int y){return nbr.label[y];},    [&](int y){return nbr.elev[y];}, [&](int y){return (int64_t)y*W+cB;},[&](int y){return (bool)nbr.nodata[y];});
+        [&](int y){return glab_pc(cA-x0,y);},[&](int y){return dem(cA-x0,y);},[&](int y){return (int64_t)y*W+cA;},[&](int y){return dem.isNoData(cA-x0,y);},[&](int y){return onward_own(cA,y);},
+        [&](int y){return nbr.label[y];},    [&](int y){return nbr.elev[y];}, [&](int y){return (int64_t)y*W+cB;},[&](int y){return (bool)nbr.nodata[y];},[&](int y){return nbr.onward[y];});
     }
     // Gather per-rank DBs to rank 0; merge all intra (rank order), then all edge (rank order),
     // matching the stitch's "all intra-tile, then all seams" outlet order.
     const auto to_vec=[&](const std::map<OutKey,OutVal> &db){
       std::vector<ORec> v; v.reserve(db.size());
-      for(const auto &kv : db) v.push_back({ kv.first.first, kv.first.second, kv.second.first, kv.second.second });
+      for(const auto &kv : db) v.push_back({ kv.first.first, kv.first.second, kv.second });
       return v;
     };
     std::vector<ORec> intra_vec=to_vec(myintra.db), edge_vec=to_vec(myedgedb.db);
@@ -612,12 +616,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
       intra_all[0]=intra_vec; edge_all[0]=edge_vec;
       for(int t=1;t<ntiles;t++){ c::CommRecv(intra_all[t],t,TAG_ODB_INTRA); c::CommRecv(edge_all[t],t,TAG_ODB_EDGE); }
       std::map<OutKey,OutVal> gdb;
-      const auto mrg=[&](const ORec &rc){                       // same tie-break as reduce(): lower cell wins
-        const auto it=gdb.find({rc.depa,rc.depb});
-        if(it==gdb.end() || rc.oelev < it->second.first
-                         || (rc.oelev==it->second.first && rc.ocell < it->second.second))
-          gdb[{rc.depa,rc.depb}]={rc.oelev,rc.ocell};
-      };
+      const auto mrg=[&](const ORec &rc){ dh::KeepLowestSill(gdb, OutKey(rc.from,rc.to), rc.sill); };
       for(int t=0;t<ntiles;t++) for(const auto &rc:intra_all[t]) mrg(rc);
       for(int t=0;t<ntiles;t++) for(const auto &rc:edge_all[t]) mrg(rc);
       outlet_db_dist = std::move(gdb);
@@ -683,10 +682,9 @@ static void construct_hierarchy_and_volumes(RankCtx &ctx, std::map<OutKey,OutVal
     std::vector<dh_label_t> tree_parent;
     if(r==0){
       std::vector<dh::Outlet<float>> outlets;
-      for(const auto &kv : outlet_db_dist){
-        dh::Outlet<float> o; o.depa=kv.first.first; o.depb=kv.first.second;
-        o.out_elev=kv.second.first; o.out_cell=kv.second.second; outlets.push_back(o);
-      }
+      for(const auto &kv : outlet_db_dist)
+        outlets.emplace_back(kv.first.first, kv.first.second,
+          dh::Sill<float,dh::flat_c_idx>{kv.second.out_elev, kv.second.beyond_elev, (dh::flat_c_idx)kv.second.out_cell});
       dh::ConstructHierarchy<float>(Gdist, outlets);   // grid-free; grows Gdist with meta nodes
       const dh_label_t T = Gdist.size();
       tree_out_elev.resize(T); tree_parent.resize(T);
@@ -968,13 +966,10 @@ int main(int argc, char **argv){
 
   // ORACLE outlet database (the stitch's outlet step, on the oracle post-conduit grid): one
   // entry per depression pair, holding the outlet = the higher-elevation cell of the pair,
-  // keeping the LOWEST such max per pair (first-seen wins ties). Intra-tile adjacencies, then
+  // keeping the LOWEST such max per pair. Intra-tile adjacencies, then
   // Barnes' HandleEdge across each seam. This is the object the distributed build must rebuild.
-  // Tie-break (WATCH note, resolved): on EQUAL outlet elevation keep the LOWER out_cell. This
-  // reproduces the stitch's global-row-major "first-seen at lowest max" (first-seen in row-major
-  // at a given elevation IS the lowest-index cell) as an order-INDEPENDENT rule, so the
-  // distributed merge -- which visits pairs in rank order, not row-major -- picks the same cell.
-  // It does not change serial/stitch output (row-major already yields the lowest index).
+  // Tie-break: the order of dephier/sill.hpp, which does not depend on the order of the visits, so the
+  // distributed merge -- which visits pairs in rank order, not row-major -- picks the same sill.
   // Re-derive the oracle outlet set from the resolved oracle labels via the shared scan (dh_outlets.hpp,
   // ENH-5): intra-tile D8, then HandleEdge across each seam, reading the full grid. Same reduce + skip
   // rules as the distributed path below and the stitch (that shared code is the whole point of ENH-5).
@@ -984,13 +979,14 @@ int main(int argc, char **argv){
     const auto elev   = [&](int x,int y){ return full(x,y); };
     const auto cidx   = [&](int x,int y){ return (int64_t)full.xyToI(x,y); };
     const auto nodata = [&](int x,int y){ return full.isNoData(x,y); };
-    OutletScanIntra(odb, 0, W, W, H, label, elev, cidx, nodata,
+    const auto onward = [&](int x,int y){ return OnwardElev(x,y,W,H, elev, is_ocean_full); };
+    OutletScanIntra(odb, 0, W, W, H, label, elev, cidx, nodata, onward,
                       [&](int x,int nx){ return tile_of(x)==tile_of(nx); });
     for(size_t b=1;b+1<bounds.size();b++){
       const int cA=bounds[b]-1, cB=bounds[b];
       OutletScanSeam(odb, H,
-        [&](int y){return gLabel_oracle_pc(cA,y);},[&](int y){return full(cA,y);},[&](int y){return (int64_t)full.xyToI(cA,y);},[&](int y){return full.isNoData(cA,y);},
-        [&](int y){return gLabel_oracle_pc(cB,y);},[&](int y){return full(cB,y);},[&](int y){return (int64_t)full.xyToI(cB,y);},[&](int y){return full.isNoData(cB,y);});
+        [&](int y){return gLabel_oracle_pc(cA,y);},[&](int y){return full(cA,y);},[&](int y){return (int64_t)full.xyToI(cA,y);},[&](int y){return full.isNoData(cA,y);},[&](int y){return onward(cA,y);},
+        [&](int y){return gLabel_oracle_pc(cB,y);},[&](int y){return full(cB,y);},[&](int y){return (int64_t)full.xyToI(cB,y);},[&](int y){return full.isNoData(cB,y);},[&](int y){return onward(cB,y);});
     }
   }
 
@@ -1112,8 +1108,8 @@ int main(int argc, char **argv){
   for(const auto &kv : odb.db){
     const auto it = outlet_db_dist.find(kv.first);
     if(it==outlet_db_dist.end()){ pair_missing++; continue; }
-    if(it->second.first != kv.second.first)       elev_diff++;
-    else if(it->second.second != kv.second.second) cell_only++;
+    if(it->second.out_elev != kv.second.out_elev) elev_diff++;
+    else if(!(it->second == kv.second))           cell_only++;   // the cell, or the ground beyond it
   }
   for(const auto &kv : outlet_db_dist) if(!odb.db.count(kv.first)) extra++;
   const bool outlet_ok = (pair_missing==0 && elev_diff==0 && cell_only==0 && extra==0);

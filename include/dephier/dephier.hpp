@@ -2,6 +2,7 @@
 
 #include "radix_heap.hpp"
 #include "DisjointDenseIntSet.hpp"
+#include "sill.hpp"
 
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/constants.hpp>
@@ -47,8 +48,9 @@ struct Depression {
   //one cell shares this lowest elevation, then one is arbitrarily chosen.
   flat_c_idx pit_cell = NO_VALUE;
   //Flat index of the outlet cell. If more than one outlet cell shares the lowest
-  //outlet elevation, the LOWEST-index one is chosen -- a geometric, traversal-order-
-  //independent tie-break, so the hierarchy is identical serially or over tiles.
+  //outlet elevation, the one with the lowest ground beyond it is chosen, and of those
+  //the LOWEST-index one (sill.hpp) -- a traversal-order-independent tie-break, so the
+  //hierarchy is identical serially or over tiles.
   flat_c_idx out_cell = NO_VALUE;
   //Parent depression. If both this depression and its neighbour fill up, this
   //parent depression is the one which will contain the overflow.
@@ -103,17 +105,14 @@ struct Depression {
 //which cell links two depressions, as well as the elevation of that cell.
 
 //The OutletLink is used as a key for a hashtable which stores information about
-//the outlets.
+//the outlets. It has a direction: water crosses from one depression to the other. The
+//lowest way from A to B and the lowest way from B to A are at one elevation, but among
+//ways at that elevation the choice depends on what lies beyond (sill.hpp).
 struct OutletLink {
-  dh_label_t depa;
-  dh_label_t depb;
-  OutletLink() = default;
-  //The labels are put in order here, so that A meeting B and B meeting A are one link.
-  OutletLink(dh_label_t depa0, dh_label_t depb0) : depa(std::min(depa0,depb0)), depb(std::max(depa0,depb0)) {}
-  //This is used to compare two outlets. The outlets are the same regardless of
-  //the order in which they store depressions
+  dh_label_t from;
+  dh_label_t to;
   bool operator==(const OutletLink &o) const {
-    return depa==o.depa && depb==o.depb;
+    return from==o.from && to==o.to;
   }
 };
 
@@ -121,23 +120,14 @@ struct OutletLink {
 //information about the link
 template<class elev_t>
 struct Outlet {
-  dh_label_t depa;                //Depression A
-  dh_label_t depb;                //Depression B
-  flat_c_idx out_cell = NO_VALUE; //Flat-index of cell at which A and B meet.
-  //Elevation of the cell linking A and B
-  elev_t  out_elev = std::numeric_limits<elev_t>::infinity();
+  dh_label_t from;                //Depression that the water leaves. Never the ocean.
+  dh_label_t to;                  //Depression that it comes to
+  //The cell at which it crosses, its elevation, and the ground beyond
+  Sill<elev_t,flat_c_idx> sill;
 
-  Outlet() = default;
-
-  //Standard issue constructor
-  Outlet(dh_label_t depa0, dh_label_t depb0, flat_c_idx out_cell0, elev_t out_elev0){
-    depa       = depa0;
-    depb       = depb0;
-    if(depa>depb)           //Create a preferred ordering so that comparisons and hashing are faster
-      std::swap(depa,depb);
-    out_cell   = out_cell0;
-    out_elev   = out_elev0;
-  }
+  //The only constructor: an outlet without its sill has no place in the order that
+  //builds the hierarchy.
+  Outlet(dh_label_t from0, dh_label_t to0, const Sill<elev_t,flat_c_idx> &sill0) : from(from0), to(to0), sill(sill0) {}
 
   //Determines whether one outlet is the same as another. Note that we do not
   //check elevation for this! This is because we'll be using this operator to
@@ -145,9 +135,9 @@ struct Outlet {
   //outlets from lowest to highest, so if an outlet already exists for a
   //depression, it is that depression's lowest outlet.
   bool operator==(const Outlet &o) const {                                                                                              //so beyond just checking, is this somehow preventing it from being recorded if one already exists? How does this work?
-    //Outlets are the same if they link two depressions, regardless of the
-    //depressions' labels storage order within this class.
-    return depa==o.depa && depb==o.depb;
+    //Outlets are the same if they link the same two depressions in the same
+    //direction.
+    return from==o.from && to==o.to;
   }
 };
 
@@ -157,12 +147,11 @@ struct Outlet {
 template<class elev_t>
 struct OutletHash {
   std::size_t operator()(const OutletLink &out) const {
-    //Since depa and depb are sorted on construction, we don't have to worry
-    //about which order the invoking code called them in and our hash function
-    //doesn't need to be symmetric with respect to depa and depb.
+    //The two directions between a pair of depressions are two links, so our hash
+    //function doesn't need to be symmetric.
 
     //Boost hash combine function: https://stackoverflow.com/q/35985960/752843
-    return out.depa^(out.depb + 0x9e3779b9 + (out.depa << 6) + (out.depa >> 2));
+    return out.from^(out.to + 0x9e3779b9 + (out.from << 6) + (out.from >> 2));
   }
 };
 
@@ -314,7 +303,7 @@ void FloodAndAssignDepressions(
   //This keeps track of the outlets we find. Each pair of depressions can only
   //be linked once and the lowest link found between them is the one which is
   //retained.
-  typedef std::unordered_map<OutletLink, Outlet<elev_t>, OutletHash<elev_t>> outletdb_t;
+  typedef std::unordered_map<OutletLink, Sill<elev_t,flat_c_idx>, OutletHash<elev_t>> outletdb_t;
   outletdb_t outlet_database;
 
   //Places to seed depression growth from. These vectors are used to make the
@@ -341,6 +330,11 @@ void FloodAndAssignDepressions(
   #pragma omp parallel for collapse(2) reduction(+:exterior_cells) reduction(merge:ocean_seeds)
   for(int y=0;y<dem.height();y++)
   for(int x=0;x<dem.width();x++){
+    //No cell has a receiver yet. The flood gives one to each cell that it climbs to, and
+    //reads it again to see where water runs on beyond a sill; pits and exterior cells
+    //keep none.
+    flowdirs(x,y) = NO_FLOW;
+
     const auto l = label(x,y);
     if(l==NO_DEP)                  //Interior cell: seeded later as a pit if it can't drain
       continue;
@@ -556,13 +550,19 @@ void FloodAndAssignDepressions(
 
         //Determine whether the focal cell or this neighbour is the outlet of
         //the depression. The outlet is the higher of the two.
-        auto out_cell = ci;    //Pretend focal cell is the outlet
-        auto out_elev = celev; //Note its height
+        //The water of the focal cell's depression crosses to the neighbour. The other
+        //direction is seen when the neighbour is the focal cell: two cells that touch and
+        //differ in label were both labeled before either could claim the other, and every
+        //labeled cell that borders another label is taken from the queue.
 
-        if(dem(ni)>out_elev){  //Check to see if we were wrong and the neighbour cell is higher.
-          out_cell = ni;       //Neighbour cell was higher. Note it.
-          out_elev = dem(ni);  //Note neighbour's elevation
-        }
+        //Water that has reached the ocean goes no further.
+        if(clabel==OCEAN)
+          continue;
+
+        //Where the neighbour's own water runs: to the cell that claimed it, if one did
+        const auto nflow         = flowdirs(ni);
+        const elev_t onward_of_n = nflow==NO_FLOW ? dem(ni) : dem(nx+dx[nflow],ny+dy[nflow]);
+        const auto sill = SillCrossed<elev_t,flat_c_idx>(celev, ci, dem(ni), ni, onward_of_n);
 
         //We've found an outlet between two depressions. Now we need to
         //determine if it is the lowest outlet between the two.
@@ -583,23 +583,14 @@ void FloodAndAssignDepressions(
         //sees Cell C, which is in the same depression as B, and has to update
         //the outlet information between the two depressions.
 
-        const OutletLink olink(clabel,nlabel);      //Create outlet link (order of clabel and nlabel doesn't matter)
-        if(outlet_database.count(olink)!=0){        //Determine if the outlet is already present
-          auto &outlet = outlet_database.at(olink); //It was. Use the outlet link to get the outlet information
-          //Keep the lowest outlet; break an equal-elevation tie by the LOWEST out_cell. The tie-break is
-          //deliberate: without it the kept out_cell is whichever equal-elevation connection the flood reached
-          //FIRST (pop order), which depends on traversal order and so is not reproducible across a tiled /
-          //distributed build. Preferring the lowest-index out_cell is a purely geometric rule -- a function
-          //of the DEM and the partition, independent of how the domain is swept -- so the depression
-          //hierarchy is identical whether built serially or over tiles. (ConstructHierarchy then sorts on out_cell, so
-          //this choice propagates into the tree shape at tied outlets: see the sort comment below.)
-          if(outlet.out_elev>out_elev || (outlet.out_elev==out_elev && out_cell<outlet.out_cell)){
-            outlet.out_cell = out_cell;             //Update the link with the new (lower) outlet cell
-            outlet.out_elev = out_elev;             //Also, update the outlet's elevation
-          }
-        } else {                                    //No preexisting link found; create a new one
-          outlet_database[olink] = Outlet<elev_t>(clabel,nlabel,out_cell,out_elev);
-        }
+        //Keep the lowest outlet, by the order in sill.hpp. The tie-break is
+        //deliberate: without it the kept out_cell is whichever equal-elevation connection the flood reached
+        //FIRST (pop order), which depends on traversal order and so is not reproducible across a tiled /
+        //distributed build. The order of the sills is a function
+        //of the DEM and the partition, independent of how the domain is swept -- so the depression
+        //hierarchy is identical whether built serially or over tiles. (ConstructHierarchy then sorts by the same
+        //order, so this choice propagates into the tree shape at tied outlets: see the sort comment below.)
+        KeepLowestSill(outlet_database, OutletLink{clabel,nlabel}, sill);
       }
 
     }
@@ -638,7 +629,7 @@ void FloodAndAssignDepressions(
 
   //Copy the database into the vector
   for(const auto &o: outlet_database)
-    outlets.push_back(o.second);
+    outlets.emplace_back(o.first.from, o.first.to, o.second);
 
   //It's a little difficult to free memory, but this should do it by replacing
   //the outlet database with an empty database.
@@ -670,25 +661,29 @@ void ConstructHierarchy(
   timer_dephier.start();
 
   //Sort outlets in order from lowest to highest. Takes O(N log N) time. Ties are
-  //broken by purely geometric, label-namespace-independent keys -- the outlet cell,
-  //then the endpoint depressions' pit cells -- so the hierarchy is deterministic
+  //broken by label-namespace-independent keys -- the ground beyond the sill, the outlet
+  //cell (both in the order of the sills, sill.hpp), then the endpoint depressions' pit
+  //cells -- so the hierarchy is deterministic
   //regardless of the order in which outlets were discovered (which differs between a
   //serial and a distributed build). At a triple junction several outlets share the
-  //same out_elev and out_cell; the pit-cell key gives them a canonical order, which
-  //is what lets a distributed build reproduce the serial tree exactly.
+  //same out_elev and out_cell. The one with the lowest ground beyond it comes first, so
+  //the water of a full depression goes to the lower side; where those are equal too, the
+  //pit-cell key gives them a canonical order. Together these let a distributed build
+  //reproduce the serial tree exactly.
   std::sort(outlets.begin(), outlets.end(), [&depressions](const Outlet<elev_t> &a, const Outlet<elev_t> &b){
-    if(a.out_elev!=b.out_elev) return a.out_elev<b.out_elev;
-    if(a.out_cell!=b.out_cell) return a.out_cell<b.out_cell;
-    const auto ka = std::minmax(depressions[a.depa].pit_cell, depressions[a.depb].pit_cell);
-    const auto kb = std::minmax(depressions[b.depa].pit_cell, depressions[b.depb].pit_cell);
+    if(a.sill<b.sill) return true;
+    if(b.sill<a.sill) return false;
+    const auto ka = std::minmax(depressions[a.from].pit_cell, depressions[a.to].pit_cell);
+    const auto kb = std::minmax(depressions[b.from].pit_cell, depressions[b.to].pit_cell);
     if(ka.first !=kb.first ) return ka.first <kb.first;
-    return ka.second<kb.second;
+    if(ka.second!=kb.second) return ka.second<kb.second;
+    return depressions[a.from].pit_cell<depressions[b.from].pit_cell; //The two directions of one pair
   });
 
   //TODO: For debugging
   if(outlets.size()>0){
     for(unsigned int i=0;i<outlets.size()-1;i++)
-      assert(outlets.at(i).out_elev<=outlets.at(i+1).out_elev);
+      assert(outlets.at(i).sill.out_elev<=outlets.at(i+1).sill.out_elev);
   }
 
   //Now that we have the outlets in order, we'll visit them from lowest to
@@ -718,8 +713,10 @@ void ConstructHierarchy(
   progress.start(outlets.size());
   for(auto &outlet: outlets){
     ++progress;
-    auto depa_set = djset.findSet(outlet.depa); //Find the ultimate parent of Depression A
-    auto depb_set = djset.findSet(outlet.depb); //Find the ultimate parent of Depression B
+    auto depa     = outlet.from;         //Depression A, which the water leaves
+    auto depb     = outlet.to;           //Depression B, which it comes to
+    auto depa_set = djset.findSet(depa); //Find the ultimate parent of Depression A
+    auto depb_set = djset.findSet(depb); //Find the ultimate parent of Depression B
 
     //If the depressions are already part of the same meta-depression, then
     //nothing needs to be done.
@@ -727,16 +724,13 @@ void ConstructHierarchy(
       continue; //Do nothing, move on to the next highest outlet
 
 
-    if(depa_set==OCEAN || depb_set==OCEAN){
-      //If we're here then both depressions cannot link to the ocean, since we
-      //would have used `continue` above. Therefore, one and only one of them
-      //links to the ocean. We swap them to ensure that `depb` is the one which
-      //links to the ocean.
-      if(depa_set==OCEAN){
-        std::swap(outlet.depa, outlet.depb);
-        std::swap(depa_set, depb_set);
-      }
+    //A has already found the ocean over a lower sill, or over one of the same height
+    //with lower ground beyond. Its water leaves that way and never reaches this sill.
+    //B's own way over it, if B needs one, is the outlet from B to A.
+    if(depa_set==OCEAN)
+      continue;
 
+    if(depb_set==OCEAN){
       //We now have four values, the Depression A Label, the Depression B Label,
       //the Depression A MetaLabel, and the Depression B MetaLabel. We know that
       //the Depression B MetaLabel is OCEAN. Depression B Label is the label of
@@ -765,40 +759,45 @@ void ConstructHierarchy(
       assert(dep.odep==NO_VALUE);
 
       //Point this depression to the ocean through Depression B Label
-      dep.parent       = outlet.depb;        //Set Depression Meta(A) parent
-      dep.out_elev     = outlet.out_elev;    //Set Depression Meta(A) outlet elevation
-      dep.out_cell     = outlet.out_cell;    //Set Depression Meta(A) outlet cell index
+      dep.parent       = depb;               //Set Depression Meta(A) parent
+      dep.out_elev     = outlet.sill.out_elev;    //Set Depression Meta(A) outlet elevation
+      dep.out_cell     = outlet.sill.out_cell;    //Set Depression Meta(A) outlet cell index
       dep.odep         = NO_VALUE;           //Since this is an ocean link, A has now overflow depression
       dep.ocean_parent = true;
-      dep.geolink      = outlet.depb;        //Metadepression(A) overflows, geographically, into Depression B
-      depressions.at(outlet.depb).ocean_linked.emplace_back(depa_set);
+      dep.geolink      = depb;               //Metadepression(A) overflows, geographically, into Depression B
+      depressions.at(depb).ocean_linked.emplace_back(depa_set);
       djset.mergeAintoB(depa_set,OCEAN); //Make a note that Depression A MetaLabel has a path to the ocean
     } else {
       //Neither depression has found the ocean, so we merge the two depressions
-      //into a new depression.
-      auto &depa          = depressions.at(depa_set); //Reference to Depression A MetaLabel
-      auto &depb          = depressions.at(depb_set); //Reference to Depression B MetaLabel
+      //into a new depression. Here the direction does not matter: both are full. The
+      //one with the lower label is the left child.
+      if(depa>depb){
+        std::swap(depa, depb);
+        std::swap(depa_set, depb_set);
+      }
+      auto &meta_a        = depressions.at(depa_set); //Reference to Depression A MetaLabel
+      auto &meta_b        = depressions.at(depb_set); //Reference to Depression B MetaLabel
 
       //Ensure we haven't already given these depressions outlet information
-      assert(depa.odep==NO_VALUE);
-      assert(depb.odep==NO_VALUE);
+      assert(meta_a.odep==NO_VALUE);
+      assert(meta_b.odep==NO_VALUE);
 
       const auto newlabel = depressions.size();       //Label of A and B's new parent depression
-      depa.parent   = newlabel;        //Set Meta(A)'s parent to be the new meta-depression
-      depb.parent   = newlabel;        //Set Meta(B)'s parent to be the new meta-depression
-      depa.out_cell = outlet.out_cell; //Note that this is Meta(A)'s outlet
-      depb.out_cell = outlet.out_cell; //Note that this is Meta(B)'s outlet
-      depa.out_elev = outlet.out_elev; //Note that this is Meta(A)'s outlet's elevation
-      depb.out_elev = outlet.out_elev; //Note that this is Meta(B)'s outlet's elevation
-      depa.odep     = depb_set;        //Note that Meta(A) overflows, logically, into Meta(B)
-      depb.odep     = depa_set;        //Note that Meta(B) overflows, logically, into Meta(A)
-      depa.geolink  = outlet.depb;     //Meta(A) overflows, geographically, into B
-      depb.geolink  = outlet.depa;     //Meta(B) overflows, geographically, into A
+      meta_a.parent   = newlabel;        //Set Meta(A)'s parent to be the new meta-depression
+      meta_b.parent   = newlabel;        //Set Meta(B)'s parent to be the new meta-depression
+      meta_a.out_cell = outlet.sill.out_cell; //Note that this is Meta(A)'s outlet
+      meta_b.out_cell = outlet.sill.out_cell; //Note that this is Meta(B)'s outlet
+      meta_a.out_elev = outlet.sill.out_elev; //Note that this is Meta(A)'s outlet's elevation
+      meta_b.out_elev = outlet.sill.out_elev; //Note that this is Meta(B)'s outlet's elevation
+      meta_a.odep     = depb_set;        //Note that Meta(A) overflows, logically, into Meta(B)
+      meta_b.odep     = depa_set;        //Note that Meta(B) overflows, logically, into Meta(A)
+      meta_a.geolink  = depb;            //Meta(A) overflows, geographically, into B
+      meta_b.geolink  = depa;            //Meta(B) overflows, geographically, into A
 
-      //Be sure that this happens AFTER we are done using the `depa` and `depb`
+      //Be sure that this happens AFTER we are done using the `meta_a` and `meta_b`
       //references since they will be invalidated if `depressions` has to
       //resize!
-      const auto depa_pitcell_temp = depa.pit_cell;
+      const auto depa_pitcell_temp = meta_a.pit_cell;
 
       auto &newdep     = depressions.emplace_back();                                                                       //is it right to create a new depression for the metadepression like this?
       newdep.lchild    = depa_set;

@@ -404,7 +404,7 @@ static void reconcile_flats(StitchState &st){
 // Stage 6: re-derive the global outlet set (Barnes' join) from the resolved label grid via the shared
 // scan (dh_outlets.hpp, ENH-5): intra-tile D8 adjacencies, then Barnes' HandleEdge across each internal
 // seam. Both feed one database keyed on the depression pair, keeping the lowest max-of-pair -- the serial
-// PhaseB rule (tie -> lower out_cell). OutletSkip drops a cell only if NoData-and-not-OCEAN. Fills
+// PhaseB rule (ties by dephier/sill.hpp). OutletSkip drops a cell only if NoData-and-not-OCEAN. Fills
 // st.outlets.
 //
 // WHY re-derive here instead of reusing FloodAndAssignDepressions's per-tile `tile.outlets` (this is NOT
@@ -431,21 +431,18 @@ static void build_outlets(StitchState &st){
     const auto elev   = [&](int x,int y){ return full(x,y); };
     const auto cidx   = [&](int x,int y){ return full.xyToI(x,y); };
     const auto nodata = [&](int x,int y){ return full.isNoData(x,y); };
-    OutletScanIntra(odb, 0, W, W, H, label, elev, cidx, nodata,
+    const auto onward = [&](int x,int y){ return OnwardElev(x,y,W,H, elev, [&](int a,int b){ return st.is_ocean(a,b); }); };
+    OutletScanIntra(odb, 0, W, W, H, label, elev, cidx, nodata, onward,
                       [&](int x,int nx){ return tile_of(x)==tile_of(nx); });
     for(size_t b=1;b+1<bounds.size();b++){
       const int cA=bounds[b]-1, cB=bounds[b];     // the two columns straddling the seam
       OutletScanSeam(odb, H,
-        [&](int y){return gLabel(cA,y);},[&](int y){return full(cA,y);},[&](int y){return full.xyToI(cA,y);},[&](int y){return full.isNoData(cA,y);},
-        [&](int y){return gLabel(cB,y);},[&](int y){return full(cB,y);},[&](int y){return full.xyToI(cB,y);},[&](int y){return full.isNoData(cB,y);});
+        [&](int y){return gLabel(cA,y);},[&](int y){return full(cA,y);},[&](int y){return full.xyToI(cA,y);},[&](int y){return full.isNoData(cA,y);},[&](int y){return onward(cA,y);},
+        [&](int y){return gLabel(cB,y);},[&](int y){return full(cB,y);},[&](int y){return full.xyToI(cB,y);},[&](int y){return full.isNoData(cB,y);},[&](int y){return onward(cB,y);});
     }
 
-    for(auto &kv : odb.db){
-      dh::Outlet<float> o;
-      o.depa = kv.first.first; o.depb = kv.first.second;
-      o.out_elev = kv.second.first; o.out_cell = kv.second.second;
-      outlets.push_back(o);
-    }
+    for(const auto &kv : odb.db)
+      outlets.emplace_back(kv.first.first, kv.first.second, kv.second);
 }
 
 // Stage 7: one global ConstructHierarchyAndVolumes, then the §3.2 collapse pass. The collapse is
@@ -546,17 +543,17 @@ int main(int argc, char **argv){
   // which is exactly what the re-derivation applies, so a raw comparison there is not apples-to-apples.
   if(std::getenv("DH_AUDIT_OUTLETS")){
     std::map<std::pair<dh_label_t,dh_label_t>,float> grid;
-    for(const auto &o : outlets) grid[std::minmax(o.depa,o.depb)] = o.out_elev;
+    for(const auto &o : outlets) grid[{o.from,o.to}] = o.sill.out_elev;
     long miss=0, ediff=0;
     for(const auto &tile : tiles)
       for(const auto &o : tile.outlets){
-        const dh_label_t a=tile.g(o.depa), b=tile.g(o.depb);
+        const dh_label_t a=tile.g(o.from), b=tile.g(o.to);
         if(a==BOUNDARY || b==BOUNDARY || a==b) continue;         // BOUNDARY: needs resolution to compare
-        const auto it = grid.find(std::minmax(a,b));
+        const auto it = grid.find({a,b});
         if(it==grid.end()){ miss++;
-          std::cerr<<"AUDIT miss: FloodAndAssignDepressions outlet {"<<a<<","<<b<<"} elev="<<o.out_elev<<" absent from re-derived set\n"; }
-        else if(it->second!=o.out_elev){ ediff++;
-          std::cerr<<"AUDIT elev: pair {"<<a<<","<<b<<"} FloodAndAssignDepressions="<<o.out_elev<<" re-derived="<<it->second<<"\n"; }
+          std::cerr<<"AUDIT miss: FloodAndAssignDepressions outlet {"<<a<<","<<b<<"} elev="<<o.sill.out_elev<<" absent from re-derived set\n"; }
+        else if(it->second!=o.sill.out_elev){ ediff++;
+          std::cerr<<"AUDIT elev: pair {"<<a<<","<<b<<"} FloodAndAssignDepressions="<<o.sill.out_elev<<" re-derived="<<it->second<<"\n"; }
       }
     std::cerr<<"AUDIT-OUTLETS "<<in_name<<" splits="<<argv[3]<<": "<<miss<<" missing pair(s), "
              <<ediff<<" elevation diff(s) (FloodAndAssignDepressions tile.outlets vs re-derived global)\n";
@@ -564,7 +561,7 @@ int main(int argc, char **argv){
 
   // ---- DEBUG: compare the tiled outlet set fed to ConstructHierarchyAndVolumes against SERIAL's own outlets ----
   // Set DH_AUDIT_VS_SERIAL=1. ConstructHierarchy's outlet sort (dephier.hpp:660) is fully deterministic on the outlet
-  // SET (out_elev -> out_cell -> endpoint pit cells), so if the tiled build feeds the SAME outlets serial
+  // SET (out_elev -> beyond_elev -> out_cell -> endpoint pit cells), so if the tiled build feeds the SAME outlets serial
   // does, it reproduces serial's tree exactly. This audits that: a fresh serial FloodAndAssignDepressions's outlets vs the
   // tiled `outlets`, keyed namespace-free by the endpoint depressions' pit cells. A differing out_cell on a
   // shared pair (same out_elev) is a TIE the tiled outlet re-derivation broke differently than serial's
@@ -577,10 +574,10 @@ int main(int argc, char **argv){
     dh::FloodAndAssignDepressions<float,rd::Topology::D8>(full, a_label, a_fd, a_deps, a_out, true);
     const auto keyOf=[&](const dh::DepressionHierarchy<float>&D, dh_label_t a, dh_label_t b){
       const auto pc=[&](dh_label_t x)->long{ return (x==OCEAN||x>=D.size()||D[x].pit_cell==dh::NO_VALUE)?-1:(long)D[x].pit_cell; };
-      const long pa=pc(a), pb=pc(b); return std::make_pair(std::min(pa,pb), std::max(pa,pb)); };
+      const long pa=pc(a), pb=pc(b); return std::make_pair(pa, pb); };
     std::map<std::pair<long,long>,std::pair<float,long>> smap, tmap;
-    for(auto&o:a_out)   smap[keyOf(a_deps,o.depa,o.depb)]={o.out_elev,(long)o.out_cell};
-    for(auto&o:outlets) tmap[keyOf(G,     o.depa,o.depb)]={o.out_elev,(long)o.out_cell};
+    for(auto&o:a_out)   smap[keyOf(a_deps,o.from,o.to)]={o.sill.out_elev,(long)o.sill.out_cell};
+    for(auto&o:outlets) tmap[keyOf(G,     o.from,o.to)]={o.sill.out_elev,(long)o.sill.out_cell};
     long same=0, cdiff=0, ediff=0, only_s=0, only_t=0;
     for(auto&kv:smap){ auto it=tmap.find(kv.first);
       if(it==tmap.end()){ only_s++; continue; }
