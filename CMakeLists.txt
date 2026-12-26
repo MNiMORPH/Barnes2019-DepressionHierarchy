@@ -243,18 +243,24 @@ if(USE_GDAL AND GDAL_FOUND)
                        ENVIRONMENT "DH_FLAT_PARTITION_REPLAY=1" PASS_REGULAR_EXPRESSION "MPI-VOL-MATCH ")
 
   # ROAD A proof/guard: the flat-label PARTITION replay must reproduce serial's cell->leaf partition EXACTLY
-  # (proven on 49 DEMs). It is the rule dephier_stitch's DH_FLAT_PARTITION_REPLAY relies on; if the flood/
-  # radix pop order ever drifts, this bites before the stitch silently stops matching serial. kerry_test10 is
+  # (proven on 49 DEMs). It is the rule dephier_stitch's DH_FLAT_PARTITION_REPLAY relies on; if the flood's
+  # order (dephier/flood_order.hpp) and the replay ever part, this bites before the stitch silently stops matching serial. kerry_test10 is
   # a rich multi-basin fixture; the tool exits nonzero on any PARTITION-DIFFER.
   add_test(NAME flat_partition_replay_proof
            COMMAND flat_partition_replay_proof.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/kerry_test10.dem 0)
   set_tests_properties(flat_partition_replay_proof PROPERTIES PASS_REGULAR_EXPRESSION "PARTITION-MATCH")
 
+  # Flats at a seam. By cell number alone, serial made depressions of no depth here that no tile made, and the replay
+  # had no leaf to give their cells to (dephier/flood_order.hpp).
+  add_test(NAME stitch_flat_at_seam COMMAND dephier_stitch.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/flat_at_seam.dem -9999 4)
+  add_test(NAME mpi_flat_at_seam    COMMAND dephier_mpi.exe    ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/flat_at_seam.dem -9999 4)
+  add_test(NAME flat_partition_replay_flats
+           COMMAND flat_partition_replay_proof.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/flat_at_seam.dem -9999)
   # A pit at cell 0, whose number was once also the replay's label for the ocean: the depression was lost.
   add_test(NAME mpi_pit_at_first_cell
            COMMAND dephier_mpi.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/pit_at_first_cell.dem -9999 4)
-  set_tests_properties(mpi_pit_at_first_cell PROPERTIES
-                       ENVIRONMENT "DH_FLAT_PARTITION_REPLAY=1" PASS_REGULAR_EXPRESSION "MPI-TREE-MATCH ")
+  set_tests_properties(stitch_flat_at_seam mpi_flat_at_seam mpi_pit_at_first_cell PROPERTIES
+                       ENVIRONMENT "DH_FLAT_PARTITION_REPLAY=1" PASS_REGULAR_EXPRESSION "(STITCH|MPI-TREE)-MATCH ")
 
   # Lever C core: the distributed-shape flat-label algorithm reproduces serial's partition. kerry_test5
   # split 3,6 (3 tiles, 16-wide straddling flat) is a good multi-seam exercise; exit 0 iff DIST-PARTITION-MATCH.

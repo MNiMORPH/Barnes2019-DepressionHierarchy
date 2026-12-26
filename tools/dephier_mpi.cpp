@@ -239,8 +239,8 @@ struct RankCtx {
     if(gx==x0-1)        return haloL.ocean[y];
     return haloR.ocean[y];
   }
-  // Lowest strictly-downhill in-window neighbour (own cols + halos); <= so the higher-index tie wins,
-  // matching the flood's radix pop order. to_ocean set if any neighbour is ocean.
+  // Lowest strictly-downhill in-window neighbour (own cols + halos); <= so the higher-index tie wins
+  // (not always serial's choice: see StitchState::drain in dephier_stitch.cpp). to_ocean set if any neighbour is ocean.
   bool drain_local(int gx,int y,int &lx,int &ly,bool &to_ocean) const {
     const float focal = elev(gx,y);
     float best = std::numeric_limits<float>::infinity(); bool found=false; to_ocean=false;
@@ -851,8 +851,8 @@ int main(int argc, char **argv){
   const auto is_ocean_full = [&](int x,int y){ return full.isNoData(x,y) || full(x,y)==ocean_level; };
 
   // ---- ORACLE: per-tile FloodAndAssignDepressions with BOUNDARY from the FULL grid (dephier_stitch's step) ----
-  // Lowest strictly-downhill land neighbour on the full grid; ties by highest cell index
-  // (radix pop order). Identical to the stitch's drain().
+  // Lowest strictly-downhill land neighbour on the full grid; ties by highest cell index.
+  // Identical to the stitch's drain().
   const auto drain_full = [&](int x,int y,int &lx,int &ly,bool &to_ocean)->bool{
     const float focal = full(x,y);
     float best = std::numeric_limits<float>::infinity(); bool found=false; to_ocean=false;

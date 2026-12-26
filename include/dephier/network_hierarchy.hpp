@@ -172,12 +172,11 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
       out.cell_leaves_by[c] = net.ocean_kind;
     }
 
-  //The queue gives the lowest first and, of the equals it holds when it reaches their
-  //elevation, the one with the highest number (radix_heap.hpp). An exit is in it as
-  //n + its cell, at its level. So an exit at the level of a flat is taken before the
-  //flat's own cells, and the flat drains by it and does not become a depression of no
-  //depth.
+  //The queue gives the lowest first, and equals in the order of flood_order.hpp. An exit
+  //is in it at its level. So a flat that the flood has reached, or that has an exit at its
+  //own level, drains that way and does not become a depression of no depth.
   PriorityQueue<float> pq;
+  using Place = FloodPlace<float>;
 
   //The ocean cells that border land, then the pits, then the exits
   std::size_t ways_out = 0;
@@ -186,7 +185,7 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
       continue;
     for(const auto b: net.neighbors_of(c))
       if(!net.ocean[b]){
-        pq.emplace(z[c], c);
+        pq.emplace(z[c], Place::ocean_cell(c, z[c]));
         ways_out++;
         break;
       }
@@ -200,12 +199,12 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
       has_lower = has_lower || z[b]<z[c];
     if(has_lower)
       continue;
-    pq.emplace(z[c], c);
+    pq.emplace(z[c], Place::unreached_pit(c, z[c]));
     pits++;
   }
   for(std::size_t c=0;c<n;c++)
     if(!net.ocean[c] && net.exit_kind[c]!=NO_EXIT){
-      pq.emplace(net.exit_level[c], n+c);
+      pq.emplace(net.exit_level[c], Place::exit_at(c, net.exit_level[c]));
       ways_out++;
     }
   if(ways_out==0)
@@ -242,24 +241,23 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
   //THE FLOOD, from the lowest cell up. A cell is labeled by the first neighbor that
   //reaches it, and drains to it.
   while(!pq.empty()){
-    const uint64_t taken = pq.top_value();
-    const float    level = pq.top_key();
+    const Place taken = pq.top_value();
+    const float level = pq.top_key();
+    const auto  c     = taken.cell;
     pq.pop();
 
-    if(taken>=n){ //An exit: the outside, seen from its one cell
-      const auto c = static_cast<NetworkCell>(taken-n);
+    if(taken.kind==Place::Kind::EXIT){ //The outside, seen from the exit's one cell
       if(label[c]==NO_DEP){
         label[c]              = OCEAN;
         receiver[c]           = DRAINS_OUT;
         out.cell_leaves_by[c] = net.exit_kind[c];
-        pq.emplace(z[c], c);
+        pq.emplace(z[c], Place::reached(c, level));
       } else if(label[c]!=OCEAN){
         KeepLowestSill(crossings, OutletLink{label[c],OCEAN}, Crossing{SillAtExit(z[c], c, level), net.exit_kind[c]});
       }
       continue;
     }
 
-    const auto c = static_cast<NetworkCell>(taken);
     if(label[c]==NO_DEP){
       //Nothing has reached it, so it is a pit, and the first of its flat to be taken
       label[c]      = static_cast<dh_label_t>(deps.size());
@@ -277,7 +275,7 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
         label[b]              = label[c];
         receiver[b]           = c;
         out.cell_leaves_by[b] = out.cell_leaves_by[c];
-        pq.emplace(z[b], b);
+        pq.emplace(z[b], Place::reached(b, level));
       } else if(label[b]!=label[c] && label[c]!=OCEAN){
         //The water of c's depression crosses to b's. The other direction is seen from b.
         KeepLowestSill(crossings, OutletLink{label[c],label[b]},

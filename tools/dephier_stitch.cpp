@@ -109,11 +109,11 @@ struct StitchState {
   // Lowest strictly-downhill LAND neighbour on the full grid, and whether the cell touches ocean.
   // An ocean neighbour is the sea (effectively -inf), so a cell touching ocean drains to the ocean
   // regardless of its land neighbours. Ties (equal-lowest neighbours) are broken by HIGHEST cell
-  // index, matching the flood's radix pop order (radix_heap sorts each equal-elevation bucket
-  // ascending and pops from the back, so the higher-index cell pops first and claims the shared
-  // upslope neighbour). This matters at a seam: a divide cell with a tied descent -- one neighbour
-  // in each tile -- is claimed by the serial flood from its highest-index neighbour, so drain() must
-  // pick the same side or the cross-seam case is mislabelled.
+  // index. That is the flood's last resort but not its whole order: it first prefers the neighbour that was
+  // itself reached from higher ground (dephier/flood_order.hpp), which takes a second ring of cells to see. So a
+  // seam cell with a tied descent -- one neighbour in each tile -- can be given to the other side here than in
+  // serial. The labels are put right by the replay (DH_FLAT_PARTITION_REPLAY); the cell's flow direction is not,
+  // and then points to the other of two equally low neighbours.
   bool drain(int x,int y,int &lx,int &ly,bool &to_ocean) const {
     const float focal = full(x,y);
     float best = std::numeric_limits<float>::infinity(); bool found=false; to_ocean=false;
@@ -133,8 +133,8 @@ struct StitchState {
 // Stage 1: per-tile pre-label seam-crossing edges BOUNDARY, then FloodAndAssignDepressions.
 // Each tile keeps its OWN flowdirs (tile.fd) -- the flood's drainage map, tile-local. Conduit
 // resolution below follows each tile's own fd (no global flow map), so it is internally consistent
-// with the flood -- including flats, where the flood's deterministic order (radix_heap bucket sort)
-// fixes the direction. Fills st.tiles and st.n_global.
+// with the flood -- including flats, where the flood's deterministic order
+// (dephier/flood_order.hpp) fixes the direction. Fills st.tiles and st.n_global.
 static void build_tiles(StitchState &st){
   const auto& full=st.full; const auto& bounds=st.bounds; const int ntiles=st.ntiles;
   const float ocean_level=st.ocean_level;
@@ -256,8 +256,8 @@ static void resolve_conduits(StitchState &st){
 
 // Stage 4: restore serial-identical per-cell flowdirs at seam crossings, then resolve flats. A tile
 // flood cannot point a cell across its own boundary, so a seam-crossing cell is left NO_FLOW (a land
-// seam seed) or points at the wrong ocean cell. Restore serial's steepest-descent, highest-index-tie
-// choice using only the perimeter strip; then replace the flood's order-dependent flat claim with a
+// seam seed) or points at the wrong ocean cell. Restore serial's steepest descent (ties by highest index; see drain())
+// using only the perimeter strip; then replace the flood's order-dependent flat claim with a
 // footprint-bounded Barnes-2014 resolve_flats (adaptive halo). Produces st.gFix.
 static void fix_flowdirs(StitchState &st){
   const auto& full=st.full; const auto& bounds=st.bounds; auto& tiles=st.tiles;
@@ -282,7 +282,7 @@ static void fix_flowdirs(StitchState &st){
           // exits across the seam: a land seam seed (strictly-lower cross neighbour) or a
           // seam-straddling flat (equal cross neighbour). Serial claims it from its lowest
           // cross-tile neighbour AT OR BELOW its elevation, ties by highest cell index
-          // (matching the flood). A genuine global pit has no such neighbour -> stays
+          // (see drain()). A genuine global pit has no such neighbour -> stays
           // NO_FLOW, as in serial.
           const float fe = full(gx,y); const long fi = full.xyToI(gx,y);
           int bnx=0,bny=0; long bi=-1; float be=std::numeric_limits<float>::infinity();

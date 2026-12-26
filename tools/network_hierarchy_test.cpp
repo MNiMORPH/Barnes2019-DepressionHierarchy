@@ -9,6 +9,7 @@
 //   E. Ties between sills: the spill goes to the lower ground beyond, whichever side the rim cell belongs to.
 //   F. The same terrain in boxes of different margins has the same hierarchy, cell for cell.
 //   G. What is refused, and records with fields of the caller's own.
+//   H. Flats: no depression without depth, and which of the depressions that reach a flat gets it (dephier/flood_order.hpp).
 //
 // B, C, D, and G are ported from WTM's src/test_network_hierarchy.cpp. Built without GDAL: the network path needs none.
 // Argument: the folder of test_cases, for the DEMs that A reads.
@@ -633,6 +634,132 @@ TEST_CASE("G. A caller's own fields travel with the records"){
   h.deps[5].is_full = true;
   CHECK(h.deps[5].wtd_vol==7);
   CHECK(h.deps[5].dep_vol==doctest::Approx(69.25));
+}
+
+// ---- H. flats ----
+
+// A map in rows of one-digit elevations; '~' is ocean, at `sea`. As a raster and as a network, which must agree.
+struct Labeled { std::vector<dh::Depression<float>> deps; Labels label; int nx; };
+static Labeled flood_map(const std::vector<std::string> &rows, const float sea=0){
+  Raster r; r.name="map"; r.nx=(int)rows[0].size(); r.ny=(int)rows.size();
+  for(const auto &row : rows) for(const char ch : row){ r.sea.push_back(ch=='~'); r.z.push_back(ch=='~' ? sea : (float)(ch-'0')); }
+  std::size_t merged=0, through=0;
+  raster_as_network<rd::Topology::D8>(r, merged, through);
+  rd::Array2D<float>          dem  (r.nx, r.ny);
+  rd::Array2D<dh::dh_label_t> label(r.nx, r.ny, dh::NO_DEP);
+  rd::Array2D<rd::flowdir_t>  fd   (r.nx, r.ny, rd::NO_FLOW);
+  for(unsigned i=0;i<dem.size();i++){ dem(i)=r.z[i]; if(r.sea[i]) label(i)=OCEAN; }
+  Labeled out{dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd), {}, r.nx};
+  for(unsigned i=0;i<dem.size();i++) out.label.push_back(label(i));
+  return out;
+}
+
+// Each way that a map can be turned and mirrored, so that a choice by position cannot pass
+static std::vector<std::vector<std::string>> all_ways_round(std::vector<std::string> m){
+  std::vector<std::vector<std::string>> all;
+  for(int mirrored=0;mirrored<2;mirrored++){
+    for(int turn=0;turn<4;turn++){
+      all.push_back(m);
+      std::vector<std::string> t(m[0].size(), std::string(m.size(),' '));
+      for(std::size_t y=0;y<m.size();y++) for(std::size_t x=0;x<m[0].size();x++) t[x][m.size()-1-y]=m[y][x];
+      m=t;
+    }
+    for(auto &row : m) std::reverse(row.begin(), row.end());
+  }
+  return all;
+}
+
+TEST_CASE("H. A flat that drains at one end makes no depression, whichever end that is"){
+  for(const auto &m : all_ways_round({"~55559"})){
+    const auto h = flood_map(m);
+    CHECK(h.deps.size()==1);
+    CHECK(h.label==Labels(6, OCEAN));
+  }
+}
+
+TEST_CASE("H. A flat that nothing reaches is one depression, with depth"){
+  for(const auto &m : all_ways_round({"~~~~~~","~7777~","~7557~","~7557~","~7777~","~~~~~~"})){
+    const auto h = flood_map(m);
+    REQUIRE(h.deps.size()==2);
+    CHECK(h.deps[1].pit_elev==5);
+    CHECK(h.deps[1].out_elev==7);
+  }
+}
+
+TEST_CASE("H. A plain between a pond and the sea goes with the pond, whichever way round"){
+  // The sea reaches the plain's rim from 0 m and the pond reaches the ground around it from 3 m. The pond, from the higher
+  // ground, is taken first and spreads over what is not yet claimed: all but the plain's rim.
+  const std::vector<std::string> plain = {"~~~~~~~~","~555555~","~555555~","~555555~","~555355~","~555555~","~555555~","~~~~~~~~"};
+  for(const auto &m : all_ways_round(plain)){
+    const auto h = flood_map(m);
+    REQUIRE(h.deps.size()==2);
+    for(int y=0;y<8;y++) for(int x=0;x<8;x++)
+      CHECK(h.label[y*8+x]==(x>1 && y>1 && x<6 && y<6 ? 1u : OCEAN));
+  }
+}
+
+TEST_CASE("H. A plain that two ponds reach goes with the higher"){
+  // The walls keep the sea off. Both ponds spill over the plain, at 5 m.
+  for(const auto &m : all_ways_round({"9999999999","9155555539","9999999999","~~~~~~~~~~"})){
+    const auto h = flood_map(m);
+    std::array<int,10> cells{};                  // by the elevation of the pit
+    std::size_t leaves=0;
+    for(std::size_t d=1;d<h.deps.size();d++) leaves += h.deps[d].lchild==NO_VALUE;
+    REQUIRE(leaves==2);
+    const auto flat = [&](std::size_t c){ return m[c/h.nx][c%h.nx]=='5'; };
+    for(std::size_t c=0;c<h.label.size();c++) if(flat(c)) cells[(int)h.deps[h.label[c]].pit_elev]++;
+    CHECK(cells[1]==1);                          // only the cell beside it
+    CHECK(cells[3]==5);
+  }
+}
+
+TEST_CASE("H. Land at the level of the sea beside it"){
+  SUBCASE("drains to it, and holds nothing"){
+    for(const auto &m : all_ways_round({"~0009"})){
+      const auto h = flood_map(m);
+      CHECK(h.deps.size()==1);
+    }
+  }
+  SUBCASE("goes with a hollow that reaches it"){
+    for(const auto &m : all_ways_round({"~55529"})){
+      const auto h = flood_map(m, 5);
+      REQUIRE(h.deps.size()==2);
+      CHECK(std::count(h.label.begin(), h.label.end(), 1u)==5);
+    }
+  }
+}
+
+TEST_CASE("H. No depression is without depth, on ground that is mostly flats"){
+  // Whole-meter ground, 2 to 5 levels, ocean cells at any of them, and exits at and between them
+  std::size_t leaves=0, flats_reached=0;
+  for(int seed=0;seed<200;seed++){
+    CAPTURE(seed);
+    const int N=25, levels=2+seed%4;
+    dh::ListedCells cells;
+    const auto draw = [&](int x,int y,std::uint32_t salt){
+      std::uint32_t k=(std::uint32_t)(x+3)*73856093u ^ (std::uint32_t)(y+3)*19349663u ^ (std::uint32_t)(seed+1)*83492791u ^ salt*2654435761u;
+      k^=k>>13; k*=0x5bd1e995u; k^=k>>15; return k;
+    };
+    for(int y=0;y<N;y++) for(int x=0;x<N;x++){
+      cells.x.push_back(x); cells.y.push_back(y); cells.elevation.push_back(1+draw(x,y,1)%levels); cells.area.push_back(1);
+      cells.ocean.push_back(draw(x,y,2)%80==0);
+    }
+    auto net = dh::NetworkOfCells(cells, [&](int x,int y,float g){ return draw(x,y,3)%6==0 ? Exit{B,g-0.5f*(draw(x,y,4)%3)} : Exit{}; });
+    net.ocean_kind=S;
+    net.exit_kind[N*N/2]=B; net.exit_level[N*N/2]=1;     // so that there is a way out
+    const auto h = dh::GetNetworkDepressionHierarchy(net);
+    const auto &z = net.elevation;
+    for(std::size_t d=1;d<h.deps.size();d++){
+      if(h.deps[d].lchild!=NO_VALUE) continue;
+      leaves++;
+      CHECK(h.deps[d].out_elev>h.deps[d].pit_elev);
+    }
+    for(std::size_t c=0;c<z.size();c++)
+      flats_reached += h.receiver[c]<DRAINS_OUT && z[h.receiver[c]]==z[c]
+        && (h.label[c]==OCEAN || h.deps[h.label[c]].pit_elev<z[c]);
+  }
+  CHECK(leaves>1000);
+  CHECK(flats_reached>1000);                             // cells that the flood claimed along a flat it had come to
 }
 
 int main(int argc, char **argv){

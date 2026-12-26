@@ -2,6 +2,7 @@
 
 #include "radix_heap.hpp"
 #include "DisjointDenseIntSet.hpp"
+#include "flood_order.hpp"
 #include "sill.hpp"
 
 #include <richdem/common/Array2D.hpp>
@@ -170,7 +171,7 @@ inline int ModFloor(int a, int n) {
 
 
 template<class elev_t>
-using PriorityQueue = radix_heap::pair_radix_heap<elev_t,uint64_t>;
+using PriorityQueue = radix_heap::pair_radix_heap<elev_t,FloodPlace<elev_t>>;
 // using PriorityQueue = GridCellZk_high_pq<elev_t> pq;
 
 
@@ -429,19 +430,23 @@ void FloodAndAssignDepressions(
   std::sort(land_seeds.begin(), land_seeds.end());
 
   //The priority queue ensures that cells are visited in order from lowest to
-  //highest. If two or more cells are of equal elevation then the one added last
-  //(most recently) is returned from the queue first. This ensures that a single
-  //depression gets all the cells within a flat area.
+  //highest. If two or more cells are of equal elevation then the one reached last,
+  //from the highest ground, is returned from the queue first, and pits that nothing
+  //has reached come last (flood_order.hpp). This ensures that a flat which the flood
+  //has reached is claimed whole before any of its cells can start a depression, and
+  //that a single depression gets all the cells within a flat area that nothing has
+  //reached.
+  using Place = FloodPlace<elev_t>;
   PriorityQueue<elev_t> pq;
 
   //Add all the seed cells to the PQ
   for(const auto &x: ocean_seeds)
-    pq.emplace(dem(x), x);
+    pq.emplace(dem(x), Place::ocean_cell(x, dem(x)));
   ocean_seeds.clear();
   ocean_seeds.shrink_to_fit();
 
   for(const auto &x: land_seeds)
-    pq.emplace(dem(x), x);
+    pq.emplace(dem(x), Place::unreached_pit(x, dem(x)));
   land_seeds.clear();
   land_seeds.shrink_to_fit();
 
@@ -478,8 +483,8 @@ void FloodAndAssignDepressions(
   outlet_database.reserve(3*(pit_cell_count+1));
 
   //Visit cells in order of elevation from lowest to highest. If two or more
-  //cells are of the same elevation then we visit the one added last (most
-  //recently) first.
+  //cells are of the same elevation then we visit them in the order of
+  //flood_order.hpp.
 
   // ---- Phase C (paper §3.3): depression assignment -- the priority-flood proper: label cells to
   //      leaf depressions and record the lowest outlet between each adjacent depression pair ----
@@ -489,7 +494,7 @@ void FloodAndAssignDepressions(
   while(!pq.empty()){
     ++progress;
 
-    const auto ci    = pq.top_value();     //Copy cell with lowest elevation from priority queue
+    const auto ci    = pq.top_value().cell; //Copy cell with lowest elevation from priority queue
     const auto celev = pq.top_key();       //Elevation of focal cell
     pq.pop();                              //Remove the copied cell from the priority queue
     auto clabel = label(ci);               //Nominal label of cell
@@ -540,7 +545,7 @@ void FloodAndAssignDepressions(
 
       if(nlabel==NO_DEP){                             //Neighbour has not been visited yet
         label(ni) = clabel;                           //Give the neighbour my label
-        pq.emplace(dem(ni), dem.xyToI(nx,ny));        //Add the neighbour to the priority queue
+        pq.emplace(dem(ni), Place::reached(ni, celev)); //Add the neighbour to the priority queue
         flowdirs(nx,ny) = dinverse[n];                //Neighbour flows in the direction of this cell
       } else if (nlabel==clabel) {
         //Skip because we are not interested in ourself. That would be vain.
