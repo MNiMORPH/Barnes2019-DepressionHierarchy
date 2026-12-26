@@ -60,11 +60,19 @@ Sill<elev_t,cell_t> SillCrossed(
   return {elev_to, onward_of_to, (elev_from==elev_to && from<to) ? from : to};
 }
 
+//Water leaves over an exit beside `cell`: a way out that acts as an ocean cell at `level`
+//would (network_hierarchy.hpp). There is no cell outside to name, so the sill is `cell`
+//whether its ground or the level is the higher.
+template<class elev_t, class cell_t>
+Sill<elev_t,cell_t> SillAtExit(const elev_t elev, const cell_t cell, const elev_t level){
+  return {elev>level ? elev : level, level, cell};
+}
+
 //Keep, for each pair of depressions and direction, the first sill that water crosses.
-//`table` is any map from such a pair to a Sill. The result does not depend on the order
-//of the calls.
-template<class Table, class Pair, class elev_t, class cell_t>
-void KeepLowestSill(Table &table, const Pair &pair, const Sill<elev_t,cell_t> &sill){
+//`table` is any map from such a pair to a Sill, or to something that holds one and is
+//ordered by it first. The result does not depend on the order of the calls.
+template<class Table, class Pair, class sill_t>
+void KeepLowestSill(Table &table, const Pair &pair, const sill_t &sill){
   const auto [known, is_new] = table.try_emplace(pair, sill);
   if(!is_new && sill<known->second)
     known->second = sill;
