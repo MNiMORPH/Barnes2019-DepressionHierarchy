@@ -138,23 +138,23 @@ fills with lakes.
 | | |
 |:---:|:---:|
 | ![Corsica topography](examples/corsica/corsica_topo.png) | ![Corsica depression hierarchy](examples/corsica/corsica_depressions.png) |
-| **Input:** GEBCO 30″, 156×240, land floored to ≥0.5 m, flat ocean at 0. | **Output:** 154 closed depressions. Dashed lines = a 3-tile parallel decomposition. |
+| **Input:** GEBCO 30″, 156×240, land floored to ≥0.5 m, flat ocean at 0. | **Output:** 153 closed depressions. Dashed lines = a 3-tile parallel decomposition. |
 
 **Parallel vs. serial.** The distributed build is validated against the serial
 `GetDepressionHierarchy` as the differential oracle. On this clip:
 
 | build | depression tree | total depression volume | flat flowdirs |
 |---|---|---|---|
-| serial (1 tile) | 163 nodes (154 basins) | 4794 | — |
-| distributed, 2 tiles | 164 nodes | **4794 (=serial)** | `flat_diff=0` |
-| distributed, 3 tiles | **163 nodes (bit-identical)** | **4794 (=serial)** | `flat_diff=0` |
-| distributed, 4 tiles | 165 nodes | **4794 (=serial)** | `flat_diff=0` |
+| serial (1 tile) | 162 nodes (153 basins) | 4794 | — |
+| distributed, 2 tiles | **162 nodes (bit-identical)** | **4794 (=serial)** | `flat_diff=0` |
+| distributed, 3 tiles | **162 nodes (bit-identical)** | **4794 (=serial)** | `flat_diff=0` |
+| distributed, 4 tiles | 162 nodes | **4794 (=serial)** | `flat_diff=0` |
 
 Every tiling reproduces the serial build to the accepted bar — **correct depression
 volumes and a valid hierarchy** — with the per-rank flat resolution bit-identical
-to serial (`flat_diff=0`). The small tree-node differences at 2 and 4 tiles are the
-`ocean_linked` nesting order at tied outlets (a documented tie-break class, volume-
-preserving); the 3-tile decomposition is byte-for-byte identical.
+to serial (`flat_diff=0`). The 2- and 3-tile trees are
+byte-for-byte identical; at 4 tiles the tree has as many nodes and differs at a tie between outlets (a documented
+class, volume-preserving), which the flat replay removes (`DH_FLAT_PARTITION_REPLAY`).
 
 How the build is validated at *every* scale — bit-identity against serial where serial
 can run, and split-invariance where it can't — is written up in `VALIDATION.md`. The

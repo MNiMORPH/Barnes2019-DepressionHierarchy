@@ -43,7 +43,7 @@ tree/labels for the affected cases, so they're yours to bless.
    whole-grid and a tiled flood**. Now each minimum-key bucket is sorted by value (cell index) so
    equal-elevation cells pop in a fixed geometric order. Row-major index preserves order between global
    and tile-local indexing within a tile, so a within-tile flat resolves identically serial vs tiled.
-   **Effect:** changes serial flat resolution to a deterministic one.
+   **Effect:** changes serial flat resolution to a deterministic one. (The order by index alone is superseded by #5.)
    **Perf caveat — MEASURED, and the once-"intended" fix is now RETRACTED (2026-07-31).** The per-bucket
    sort is a real but modest, input-dependent cost: isolated by timing the serial flood with the sort vs.
    removed (`-O3`, min-of-15, 512² DEMs), it is **~3% on rough terrain, ~14% on realistic flat-heavy (8
@@ -93,9 +93,25 @@ tree/labels for the affected cases, so they're yours to bless.
    **Choices to confirm:** (a) the ground beyond is compared by *elevation*, not slope, so a diagonal neighbor is not
    discounted for its distance; (b) the keys after it are positional (cell numbers in row-major order).
 
+5. **Your "last added, first taken" is back among cells of equal elevation, with the cell index only where it left the
+   choice to the sweep** (`include/dephier/flood_order.hpp`; 2026-12-26). Supersedes the order of #2; the sort stays.
+   **Why:** #2 put cells of equal elevation in the order of their index alone. That lost two things that your order had.
+   - *A flat that the flood has reached was claimed whole before a pit on it was taken*, because pits are added first.
+     By index, a pit with a higher index than the flood's front became a depression of its own, with its sill at its own
+     pit: 11 of the 111 leaves on the `test_cases` DEMs, and 3817 of 38,489 on 400 random grids of 8 levels.
+   - *Of two fronts that reach a flat, the one that came from higher ground got it*, because it was added later.
+   **The rule:** exits of a network first; then cells that the flood has reached, those reached from the highest ground
+   first; then ocean cells; then unreached pits; and at last by cell index, highest first. All of it can be read from the
+   ground, so it is the same for any tiling. It is your order except in one case: a pit at the level of an ocean cell came
+   before the ocean and now comes after it, so land at sea level beside the sea is not a depression.
+   **Effect (measured):** no leaf has its sill at its pit, and exactly those 11 and 3817 are gone. 8 of 28 fixtures change
+   their tree (`kerry_test4`, `5`, `6`, `10`, `11`, `12`, `testdem10`, Corsica). The tiled and MPI builds with the flat
+   replay equal serial on all 146 fixture and split combinations. **Cost:** none on rough ground; on flats the flood is 13
+   to 23 % faster than with #2, because there are fewer cells to sort and fewer depressions.
+
 ## Changes that PRESERVE serial output (FYI, verified byte-identical)
 
-5. **`GetDepressionHierarchy` split into exposed phase functions** (`dephier.hpp`).
+6. **`GetDepressionHierarchy` split into exposed phase functions** (`dephier.hpp`).
    `FloodAndAssignDepressions` = flood + outlet discovery (paper A-C), exposing `{depressions, outlets}`;
    `ConstructHierarchy` = the grid-free hierarchy assembly (paper D); `ConstructHierarchyAndVolumes` =
    `ConstructHierarchy` + volumes (§6.4), the central-only convenience. `GetDepressionHierarchy` is retained
@@ -106,7 +122,7 @@ tree/labels for the affected cases, so they're yours to bless.
    Verified: canonical signature identical before/after across all `test_cases` + synthetic trees, with
    a negative control (a deliberate perturbation moved 26/28 signatures).
 
-6. **`BOUNDARY` exterior label** (`dephier.hpp`).
+7. **`BOUNDARY` exterior label** (`dephier.hpp`).
    New sentinel `BOUNDARY = max-1` for cells that drain off a tile edge in a distributed build. It
    seeds/spreads through the flood exactly like the ocean (so the flood loop is unchanged) but is NOT a
    terminal sink — `PhaseCD` never sees it (the stitch reconciles it across tiles first). `PhaseAB`'s
@@ -114,10 +130,10 @@ tree/labels for the affected cases, so they're yours to bless.
    pit-finding skip); input validation now permits `NO_DEP`/`OCEAN`/`BOUNDARY`. A serial run has no
    `BOUNDARY` cells, so serial output is unchanged (verified byte-identical).
 
-7. **`ConstructHierarchy` takes any record derived from `Depression`**, and `ModFloor` is `inline` so that the header can
+8. **`ConstructHierarchy` takes any record derived from `Depression`**, and `ModFloor` is `inline` so that the header can
    be included from more than one source file (2026-12-26).
 
-8. **A network entry point** (`network_hierarchy.hpp`, `network_of_cells.hpp`; 2026-12-26). New files; nothing that
+9. **A network entry point** (`network_hierarchy.hpp`, `network_of_cells.hpp`; 2026-12-26). New files; nothing that
    exists calls them.
 
 ## Separate RichDEM PR (already prepared) — thread-safe GDAL registration

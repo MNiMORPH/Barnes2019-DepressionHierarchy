@@ -30,8 +30,8 @@ on rank 0 (`mpi_real_tree_*`).
 Bit-identity rests on two deterministic rules that **change serial output** and are therefore flagged
 for upstream review (see `RICHARD_REVIEW_NOTES.md`): the order of the sills (`include/dephier/sill.hpp`: elevation,
 then the lower ground beyond, then the lower cell number), by which each full depression chooses its way out, and the
-`radix_heap` equal-elevation ordering. It also relies on *reproducing* serial's
-flat labelling (the pit-index flood replay) rather than altering it — a match to the algorithm, not a change.
+order in which the flood takes cells of equal elevation (`include/dephier/flood_order.hpp`). It also relies on *reproducing* serial's
+flat labelling (the flood replay, `tools/dh_replay.hpp`) rather than altering it — a match to the algorithm, not a change.
 
 ### What this buys for the non-exact run modes
 

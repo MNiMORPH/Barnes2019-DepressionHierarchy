@@ -4,6 +4,10 @@
 
 Answers `HANDOFF_WTM_NETWORK_HIERARCHY.md`.
 
+**Since then:** cells of equal elevation are taken in another order (`include/dephier/flood_order.hpp`), so that a flat
+does not make depressions of no depth. See `FLAT_ORDER_REPORT.md`, which also names the commit to vendor. The numbers
+below are from before that change, at `897297e`.
+
 ## What now exists
 
 - `include/dephier/network_hierarchy.hpp`: `GetNetworkDepressionHierarchy`, the depression hierarchy of any network of
@@ -110,8 +114,7 @@ What to watch for when it goes in:
 - `total_elevation` is not filled in for a network.
 - The refusal of water with no way out ends at "neither an ocean cell nor an exit". WTM's hint about outlets and closed
   outlines is about its mask, and belongs in the adapter.
-- The handoff warned that the heap here takes exits last among equals. It takes them first (`radix_heap.hpp` sorts by
-  number and pops from the end), which is what is wanted; the flat-exit test shows it.
+- The handoff warned that the heap here takes exits last among equals. It takes them first (`flood_order.hpp`), which is what is wanted; the flat-exit test shows it.
 - `below_cell` is not kept: once the first three keys agree it cannot change the hierarchy.
 - WTM's `model: separate` uses the raster entry point with row areas, `my_cells`, and `final_label`, which this
   repository's raster path does not give. Through `NetworkOfRaster` it can have all three.
