@@ -111,6 +111,8 @@ terraces 0.18 against 0.21; one plain 0.19 against 0.25.
 
 ## Choices for Andy to confirm
 
+**Confirmed, both (Andy, 2026-12-26: "I'll share yes to both.").** WTM vendors `114326d`.
+
 **Confirmed, both (Andy, 2026-12-26: "Yes to both").**
 
 1. Of two fronts that reach a flat, the one from the higher ground gets it. This is what Barnes's queue did and what WTM's
