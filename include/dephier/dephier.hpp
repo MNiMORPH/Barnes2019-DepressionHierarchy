@@ -108,7 +108,8 @@ struct OutletLink {
   dh_label_t depa;
   dh_label_t depb;
   OutletLink() = default;
-  OutletLink(dh_label_t depa0, dh_label_t depb0) : depa(depa0), depb (depb0) {}
+  //The labels are put in order here, so that A meeting B and B meeting A are one link.
+  OutletLink(dh_label_t depa0, dh_label_t depb0) : depa(std::min(depa0,depb0)), depb(std::max(depa0,depb0)) {}
   //This is used to compare two outlets. The outlets are the same regardless of
   //the order in which they store depressions
   bool operator==(const OutletLink &o) const {
