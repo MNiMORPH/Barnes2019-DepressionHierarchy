@@ -1,10 +1,10 @@
-//WHERE WATER CROSSES FROM ONE DEPRESSION INTO ANOTHER, and which of two crossings it
-//takes first.
+//WHERE WATER CROSSES FROM ONE DEPRESSION INTO ANOTHER, and which of two ways out it
+//takes.
 //
 //Every build of the hierarchy (raster, tiled, MPI, network) asks the same two
 //questions: of all the places where water can cross from one depression into a
-//certain other, which does it use; and of all the crossings, which comes first. Both
-//are answered here, once, by the order of `Sill`. An `Outlet` can be made only from a
+//certain other, which does it use; and of all the ways out of one full depression,
+//which does it take. Both are answered here, once, by the order of `Sill`. An `Outlet` can be made only from a
 //`Sill`, so code that leaves out one of the keys does not compile.
 //
 //THE ORDER:
@@ -17,6 +17,10 @@
 //     in which the flood arrived.
 //The sort in ConstructHierarchy adds the pit cells of the two depressions, for
 //crossings between different pairs that agree in all three.
+//
+//Between ways out of DIFFERENT depressions the first key alone has a meaning: the lower
+//one is reached first. ConstructHierarchy uses the others only for the choice that each
+//depression makes among its own.
 //
 //A CROSSING HAS A DIRECTION, because what lies beyond the sill depends on the side the
 //water comes from. A rim cell belongs to one of the two depressions. Water that leaves
