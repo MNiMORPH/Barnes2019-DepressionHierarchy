@@ -674,10 +674,8 @@ void ConstructHierarchy(
   //cells -- so the hierarchy is deterministic
   //regardless of the order in which outlets were discovered (which differs between a
   //serial and a distributed build). At a triple junction several outlets share the
-  //same out_elev and out_cell. The one with the lowest ground beyond it comes first, so
-  //the water of a full depression goes to the lower side; where those are equal too, the
-  //pit-cell key gives them a canonical order. Together these let a distributed build
-  //reproduce the serial tree exactly.
+  //same out_elev and out_cell, and the pit-cell key gives them a canonical order. This is
+  //what lets a distributed build reproduce the serial tree exactly.
   std::sort(outlets.begin(), outlets.end(), [&depressions](const Outlet<elev_t> &a, const Outlet<elev_t> &b){
     if(a.sill<b.sill) return true;
     if(b.sill<a.sill) return false;
@@ -695,9 +693,8 @@ void ConstructHierarchy(
   }
 
   //Now that we have the outlets in order, we'll visit them from lowest to
-  //highest. If two outlets are at the same elevation we visit them in an
-  //arbitrary order. Each outlet we find is the unique lowest connection between
-  //two depressions. We join these depressions to make a meta-depression. The
+  //highest. Each outlet we find is the lowest way from one depression to
+  //another. We join these depressions to make a meta-depression. The
   //problem is, once we've formed a meta-depression, there may still be many
   //outlets which believe they link to one of the child depressions.
 
@@ -716,105 +713,206 @@ void ConstructHierarchy(
 
   RDLOG_PROGRESS<<"p Constructing hierarchy from outlets...";
 
-  //Visit outlets in order of elevation from lowest to highest. If two outlets
-  //are at the same elevation, choose one arbitrarily.
+  //Visit outlets in order of elevation from lowest to highest, all those of one
+  //elevation together. The water of each depression that is full at that elevation goes
+  //over the first of ITS OWN outlets, in the order of the sort: the one with the lowest
+  //ground beyond. So the order must not be used to choose between outlets of different
+  //depressions. (Were A's best way out into C, and B's best way out into A with lower
+  //ground beyond, then taking B's first would join A to B, and A's water would go to B.)
+  //
+  //We follow the water instead. From a full depression, go to the one that its first
+  //outlet leads into, and on from there. This ends in one of two ways:
+  //  * at the ocean, or at a depression that has found it. Then the depression we came
+  //    from has found it too, and so has, in turn, each one before it.
+  //  * at a depression we have already passed, so that the water of these depressions
+  //    goes round among them. Two of them merge, and the meta-depression, which is as
+  //    full as they are, has the outlets of both.
+  //Almost always the elevation has only the two outlets, there and back, between one
+  //pair.
+  typedef uint32_t outlet_idx; //Place in `outlets`. Small, because there are several per outlet in a global tree.
+  constexpr auto NONE = std::numeric_limits<outlet_idx>::max();
+  if(outlets.size()>=NONE)
+    throw std::runtime_error("Too many outlets for a 32-bit number, could not make a DepressionHierarchy!");
+
+  //The outlets of each depression at the elevation at hand, as a skew heap with the first
+  //on top. An outlet that leads to a depression now merged with its own is dropped when
+  //it comes to the top.
+  std::vector<outlet_idx> heap_left (outlets.size(), NONE);
+  std::vector<outlet_idx> heap_right(outlets.size(), NONE);
+  std::vector<outlet_idx> heap_top  (depressions.size(), NONE);
+  const auto merge_heaps = [&](outlet_idx a, outlet_idx b) -> outlet_idx {
+    outlet_idx top    = NONE;
+    outlet_idx *place = &top;
+    while(a!=NONE && b!=NONE){
+      if(b<a)
+        std::swap(a, b);
+      *place = a;
+      const auto rest = heap_right[a];
+      heap_right[a]   = heap_left[a];
+      place           = &heap_left[a];
+      a               = rest;
+    }
+    *place = a!=NONE ? a : b;
+    return top;
+  };
+  const auto first_outlet = [&](const dh_label_t dep) -> outlet_idx {
+    auto &top = heap_top[dep];
+    while(top!=NONE && djset.findSet(outlets[top].to)==dep)
+      top = merge_heaps(heap_left[top], heap_right[top]);
+    return top;
+  };
+
+  //The depressions we have passed, each with the outlet it leaves by, and where in the
+  //path each of them is
+  struct Step { dh_label_t dep; outlet_idx outlet; };
+  std::vector<Step> path;
+  std::vector<outlet_idx> place_in_path(depressions.size(), NONE);
+
   progress.start(outlets.size());
-  for(auto &outlet: outlets){
-    ++progress;
-    auto depa     = outlet.from;         //Depression A, which the water leaves
-    auto depb     = outlet.to;           //Depression B, which it comes to
-    auto depa_set = djset.findSet(depa); //Find the ultimate parent of Depression A
-    auto depb_set = djset.findSet(depb); //Find the ultimate parent of Depression B
+  for(outlet_idx level_begin=0, level_end=0; level_begin<outlets.size(); level_begin=level_end){
+    for(; level_end<outlets.size() && outlets[level_end].sill.out_elev==outlets[level_begin].sill.out_elev; level_end++){
+      ++progress;
+      const auto dep = djset.findSet(outlets[level_end].from);
+      if(dep!=OCEAN) //Water that has found the ocean over a lower sill never reaches this one
+        heap_top[dep] = merge_heaps(heap_top[dep], level_end);
+    }
 
-    //If the depressions are already part of the same meta-depression, then
-    //nothing needs to be done.
-    if(depa_set==depb_set)
-      continue; //Do nothing, move on to the next highest outlet
-
-
-    //A has already found the ocean over a lower sill, or over one of the same height
-    //with lower ground beyond. Its water leaves that way and never reaches this sill.
-    //B's own way over it, if B needs one, is the outlet from B to A.
-    if(depa_set==OCEAN)
-      continue;
-
-    if(depb_set==OCEAN){
-      //We now have four values, the Depression A Label, the Depression B Label,
-      //the Depression A MetaLabel, and the Depression B MetaLabel. We know that
-      //the Depression B MetaLabel is OCEAN. Depression B Label is the label of
-      //the actual depression this outlet links to, not the meta-depressions of
-      //which it is a part. Depression A MetaLabel is the meta-depression that
-      //has just found a path to the ocean via Depression B. Depression A Label
-      //is some value we don't care about.
-
-      //What we will do is link Depression A MetaLabel to Depression B.
-      //Depression B ultimately terminates in the ocean, but the only way to get
-      //there in real-life is to crawl into Depression B, not into its meta-
-      //depression. At this point its meta-depression is the ocean, so crawling
-      //into the meta-depression would form a direct link to the ocean, which is
-      //not realistic.
-
-      //Get a reference to Depression A MetaLabel.
-      auto &dep = depressions.at(depa_set);
-
-      //If this depression has already found the ocean then don't merge it
-      //again. (TODO: Richard)
-      // if(dep.out_cell==OCEAN)
-        // continue;
-
-      //Ensure we don't modify depressions that have already found their paths
-      assert(dep.out_cell==NO_VALUE);
-      assert(dep.odep==NO_VALUE);
-
-      //Point this depression to the ocean through Depression B Label
-      dep.parent       = depb;               //Set Depression Meta(A) parent
-      dep.out_elev     = outlet.sill.out_elev;    //Set Depression Meta(A) outlet elevation
-      dep.out_cell     = outlet.sill.out_cell;    //Set Depression Meta(A) outlet cell index
-      dep.odep         = NO_VALUE;           //Since this is an ocean link, A has now overflow depression
-      dep.ocean_parent = true;
-      dep.geolink      = depb;               //Metadepression(A) overflows, geographically, into Depression B
-      depressions.at(depb).ocean_linked.emplace_back(depa_set);
-      djset.mergeAintoB(depa_set,OCEAN); //Make a note that Depression A MetaLabel has a path to the ocean
-    } else {
-      //Neither depression has found the ocean, so we merge the two depressions
-      //into a new depression. Here the direction does not matter: both are full. The
-      //one with the lower label is the left child.
-      if(depa>depb){
-        std::swap(depa, depb);
-        std::swap(depa_set, depb_set);
+    for(outlet_idx start=level_begin; start<level_end;){
+      if(path.empty()){
+        const auto dep = djset.findSet(outlets[start].from);
+        if(dep==OCEAN || first_outlet(dep)==NONE){
+          start++;        //Nothing is left to do for this depression at this elevation
+          continue;
+        }
+        path.push_back({dep, NONE});
+        place_in_path[dep] = 0;
       }
-      auto &meta_a        = depressions.at(depa_set); //Reference to Depression A MetaLabel
-      auto &meta_b        = depressions.at(depb_set); //Reference to Depression B MetaLabel
 
-      //Ensure we haven't already given these depressions outlet information
-      assert(meta_a.odep==NO_VALUE);
-      assert(meta_b.odep==NO_VALUE);
+      auto &here  = path.back();
+      here.outlet = first_outlet(here.dep);
+      if(here.outlet==NONE)      //There must be the way back to the one before it
+        throw std::runtime_error("An outlet leads from one depression to another with none leading back at the same elevation!");
+      const auto next = djset.findSet(outlets[here.outlet].to);
 
-      const auto newlabel = depressions.size();       //Label of A and B's new parent depression
-      meta_a.parent   = newlabel;        //Set Meta(A)'s parent to be the new meta-depression
-      meta_b.parent   = newlabel;        //Set Meta(B)'s parent to be the new meta-depression
-      meta_a.out_cell = outlet.sill.out_cell; //Note that this is Meta(A)'s outlet
-      meta_b.out_cell = outlet.sill.out_cell; //Note that this is Meta(B)'s outlet
-      meta_a.out_elev = outlet.sill.out_elev; //Note that this is Meta(A)'s outlet's elevation
-      meta_b.out_elev = outlet.sill.out_elev; //Note that this is Meta(B)'s outlet's elevation
-      meta_a.odep     = depb_set;        //Note that Meta(A) overflows, logically, into Meta(B)
-      meta_b.odep     = depa_set;        //Note that Meta(B) overflows, logically, into Meta(A)
-      meta_a.geolink  = depb;            //Meta(A) overflows, geographically, into B
-      meta_b.geolink  = depa;            //Meta(B) overflows, geographically, into A
+      if(next!=OCEAN && place_in_path[next]==NONE){
+        place_in_path[next] = path.size();
+        path.push_back({next, NONE});
+        continue;
+      }
 
-      //Be sure that this happens AFTER we are done using the `meta_a` and `meta_b`
-      //references since they will be invalidated if `depressions` has to
-      //resize!
-      const auto depa_pitcell_temp = meta_a.pit_cell;
+      if(next==OCEAN){
+        const auto &outlet  = outlets[here.outlet];
+        const auto depa_set = here.dep;
+        const auto depb     = outlet.to;
+        place_in_path[here.dep] = NONE;
+        path.pop_back();
 
-      auto &newdep     = depressions.emplace_back();                                                                       //is it right to create a new depression for the metadepression like this?
-      newdep.lchild    = depa_set;
-      newdep.rchild    = depb_set;
-      newdep.dep_label = newlabel;
-      newdep.pit_cell  = depa_pitcell_temp;
+        //We now have four values, the Depression A Label, the Depression B Label,
+        //the Depression A MetaLabel, and the Depression B MetaLabel. We know that
+        //the Depression B MetaLabel is OCEAN. Depression B Label is the label of
+        //the actual depression this outlet links to, not the meta-depressions of
+        //which it is a part. Depression A MetaLabel is the meta-depression that
+        //has just found a path to the ocean via Depression B. Depression A Label
+        //is some value we don't care about.
 
-      djset.mergeAintoB(depa_set, newlabel); //A has a parent now
-      djset.mergeAintoB(depb_set, newlabel); //B has a parent now
+        //What we will do is link Depression A MetaLabel to Depression B.
+        //Depression B ultimately terminates in the ocean, but the only way to get
+        //there in real-life is to crawl into Depression B, not into its meta-
+        //depression. At this point its meta-depression is the ocean, so crawling
+        //into the meta-depression would form a direct link to the ocean, which is
+        //not realistic.
+
+        //Get a reference to Depression A MetaLabel.
+        auto &dep = depressions.at(depa_set);
+
+        //If this depression has already found the ocean then don't merge it
+        //again. (TODO: Richard)
+        // if(dep.out_cell==OCEAN)
+          // continue;
+
+        //Ensure we don't modify depressions that have already found their paths
+        assert(dep.out_cell==NO_VALUE);
+        assert(dep.odep==NO_VALUE);
+
+        //Point this depression to the ocean through Depression B Label
+        dep.parent       = depb;               //Set Depression Meta(A) parent
+        dep.out_elev     = outlet.sill.out_elev;    //Set Depression Meta(A) outlet elevation
+        dep.out_cell     = outlet.sill.out_cell;    //Set Depression Meta(A) outlet cell index
+        dep.odep         = NO_VALUE;           //Since this is an ocean link, A has now overflow depression
+        dep.ocean_parent = true;
+        dep.geolink      = depb;               //Metadepression(A) overflows, geographically, into Depression B
+        depressions.at(depb).ocean_linked.emplace_back(depa_set);
+        djset.mergeAintoB(depa_set,OCEAN); //Make a note that Depression A MetaLabel has a path to the ocean
+      } else {
+        //None of the depressions from `next` to the end of the path has found the ocean, and
+        //the water goes round among them. Of these, the one with the first outlet merges with
+        //the one that it leads into. If there are only two, as there almost always are, each
+        //leads into the other.
+        const auto round_begin = place_in_path[next];
+        auto a = round_begin;
+        for(auto i=round_begin;i<path.size();i++)
+          if(path[i].outlet<path[a].outlet)
+            a = i;
+        const auto b = a+1<path.size() ? a+1 : round_begin;
+
+        auto depa_set = path[a].dep;                //Depression A MetaLabel
+        auto depb_set = path[b].dep;                //Depression B MetaLabel
+        auto outlet_a = outlets[path[a].outlet];    //A's own way into B
+        auto outlet_b = outlets[path[b].outlet];    //B's own way into A
+        if(djset.findSet(outlet_b.to)!=depa_set){   //B's water would go to a third one. Merged with A, it goes back over A's sill.
+          outlet_b = outlet_a;
+          std::swap(outlet_b.from, outlet_b.to);
+        }
+
+        for(auto i=round_begin;i<path.size();i++)
+          place_in_path[path[i].dep] = NONE;
+        path.resize(round_begin);
+
+        //We merge the two depressions into a new depression. The one whose leaf at the sill
+        //has the lower label is the left child.
+        if(outlet_a.from>outlet_a.to){
+          std::swap(depa_set, depb_set);
+          std::swap(outlet_a, outlet_b);
+        }
+        auto &meta_a        = depressions.at(depa_set); //Reference to Depression A MetaLabel
+        auto &meta_b        = depressions.at(depb_set); //Reference to Depression B MetaLabel
+
+        //Ensure we haven't already given these depressions outlet information
+        assert(meta_a.odep==NO_VALUE);
+        assert(meta_b.odep==NO_VALUE);
+
+        const auto newlabel = depressions.size();       //Label of A and B's new parent depression
+        meta_a.parent   = newlabel;        //Set Meta(A)'s parent to be the new meta-depression
+        meta_b.parent   = newlabel;        //Set Meta(B)'s parent to be the new meta-depression
+        meta_a.out_cell = outlet_a.sill.out_cell; //Note that this is Meta(A)'s outlet
+        meta_b.out_cell = outlet_b.sill.out_cell; //Note that this is Meta(B)'s outlet
+        meta_a.out_elev = outlet_a.sill.out_elev; //Note that this is Meta(A)'s outlet's elevation
+        meta_b.out_elev = outlet_b.sill.out_elev; //Note that this is Meta(B)'s outlet's elevation
+        meta_a.odep     = depb_set;        //Note that Meta(A) overflows, logically, into Meta(B)
+        meta_b.odep     = depa_set;        //Note that Meta(B) overflows, logically, into Meta(A)
+        meta_a.geolink  = outlet_a.to;     //Meta(A) overflows, geographically, into B
+        meta_b.geolink  = outlet_b.to;     //Meta(B) overflows, geographically, into A
+
+        //Be sure that this happens AFTER we are done using the `meta_a` and `meta_b`
+        //references since they will be invalidated if `depressions` has to
+        //resize!
+        const auto depa_pitcell_temp = meta_a.pit_cell;
+
+        auto &newdep     = depressions.emplace_back();                                                                       //is it right to create a new depression for the metadepression like this?
+        newdep.lchild    = depa_set;
+        newdep.rchild    = depb_set;
+        newdep.dep_label = newlabel;
+        newdep.pit_cell  = depa_pitcell_temp;
+
+        djset.mergeAintoB(depa_set, newlabel); //A has a parent now
+        djset.mergeAintoB(depb_set, newlabel); //B has a parent now
+
+        place_in_path.push_back(NONE);
+        heap_top.push_back(merge_heaps(heap_top[depa_set], heap_top[depb_set]));
+
+        //If the path is not empty its end leads to one of those just now taken off it, and
+        //goes on from there
+      }
     }
   }
   progress.stop();
