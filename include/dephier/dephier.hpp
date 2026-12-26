@@ -17,13 +17,17 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <queue>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace richdem::dephier {
 
@@ -160,7 +164,7 @@ struct OutletHash {
 //The regular mod function allows negative numbers to stay negative. This mod
 //function wraps negative numbers around. For instance, if a=-1 and n=100, then
 //the result is 99.
-int ModFloor(int a, int n) {
+inline int ModFloor(int a, int n) {
   return ((a % n) + n) % n;
 }
 
@@ -651,11 +655,15 @@ void FloodAndAssignDepressions(
 //grid-reading marginal pass can be distributed while this assembly stays central. This
 //function is the primitive both the central and distributed paths share; the central
 //path bundles it with volumes as ConstructHierarchyAndVolumes.
-template<class elev_t>
+//`dep_t` is Depression<elev_t> or a record derived from it, so that a caller that keeps
+//more for each depression (area, cells, stored water) builds its own records with this
+//same code, and no other caller carries the extra fields.
+template<class elev_t, class dep_t>
 void ConstructHierarchy(
-  DepressionHierarchy<elev_t> &depressions,
+  std::vector<dep_t>          &depressions,
   std::vector<Outlet<elev_t>> &outlets
 ){
+  static_assert(std::is_base_of_v<Depression<elev_t>, dep_t>, "ConstructHierarchy needs records derived from Depression");
   ProgressBar progress;
   Timer timer_dephier;
   timer_dephier.start();
