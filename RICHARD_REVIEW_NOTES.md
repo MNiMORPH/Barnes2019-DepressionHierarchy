@@ -9,7 +9,7 @@ upstream; it lives on the fork's `master`.
 **PR status (2026-07-30):** Andy has raised these changes with Richard, who is amenable to them going
 upstream — this file is the review note for that PR. Two things to sharpen before opening it: (a) confirm
 which of the serial-output-changing items below (#1 `PhaseCD` tiebreak, #2 `radix_heap` order, #3 `out_cell`
-tie-break) Richard has explicitly OK'd vs. is still reviewing; (b) the perf follow-up on #2 that was once
+tie-break, and #4 the lower ground beyond, which is new since he saw the list) Richard has explicitly OK'd vs. is still reviewing; (b) the perf follow-up on #2 that was once
 queued (a composite radix key) has been **measured and retracted** — it would likely cost more than it saves;
 the deterministic sort stays as-is (see #2's Perf caveat). Only the `dephier.hpp` /
 `radix_heap.hpp` changes (the two lists below) are candidates for the upstream PR; the distributed harness
@@ -73,9 +73,29 @@ tree/labels for the affected cases, so they're yours to bless.
    same outlets and the leaf partition already matches, the deterministic sort yields identical trees by
    construction. Our regression suite (assertions are serial-relative) still passes 25/25.
 
+4. **Where sills tie, the lower ground beyond decides** (`include/dephier/sill.hpp`, the flood's outlet table, and
+   `ConstructHierarchy`; 2026-12-26). Supersedes the keys of #1 and #3, which stay as the last resorts.
+   **Why:** a tie of sills is not rare on real ground. One rim cell with lower neighbors in two drainages gives two
+   outlets at one cell and one elevation, by construction. On the Minneopa Creek DEM (30 m) such a cell, at 299.932281 m,
+   sent a 76-cell patch to the coast (299.594818 m beyond the rim) on some study-area boxes and to the outlet
+   (299.762634 m) on others, in WTM's copy of this code. Rules #1 and #3 make the choice repeatable but leave it to
+   position; it could send the water toward the higher side.
+   **The rule:** a full depression spills over its lowest sill; of equals, over the one with the lowest ground beyond;
+   of equals again, over the lower cell number. Two consequences for the code:
+   - *An outlet has a direction.* What lies beyond a sill depends on the side the water comes from, so the table keeps
+     one outlet for each pair and direction (as many records as before, since the old table held each pair in both
+     orders; 20 bytes each instead of 16).
+   - *Each depression chooses among its own outlets.* `ConstructHierarchy` no longer takes all outlets in one order.
+     Among those of one elevation it follows the water from depression to depression until it reaches the ocean or comes
+     round again, and then links or merges. Two siblings can now have different `out_cell`s, at one `out_elev`.
+   **Effect (measured):** 3 of 28 fixtures change their tree (`kerry_test1`, `kerry_test4`, `kerry_test5`). The tiled and
+   MPI builds with the flat replay still equal serial on all 146 fixture and split combinations.
+   **Choices to confirm:** (a) the ground beyond is compared by *elevation*, not slope, so a diagonal neighbor is not
+   discounted for its distance; (b) the keys after it are positional (cell numbers in row-major order).
+
 ## Changes that PRESERVE serial output (FYI, verified byte-identical)
 
-4. **`GetDepressionHierarchy` split into exposed phase functions** (`dephier.hpp`).
+5. **`GetDepressionHierarchy` split into exposed phase functions** (`dephier.hpp`).
    `FloodAndAssignDepressions` = flood + outlet discovery (paper A-C), exposing `{depressions, outlets}`;
    `ConstructHierarchy` = the grid-free hierarchy assembly (paper D); `ConstructHierarchyAndVolumes` =
    `ConstructHierarchy` + volumes (§6.4), the central-only convenience. `GetDepressionHierarchy` is retained
@@ -86,13 +106,19 @@ tree/labels for the affected cases, so they're yours to bless.
    Verified: canonical signature identical before/after across all `test_cases` + synthetic trees, with
    a negative control (a deliberate perturbation moved 26/28 signatures).
 
-5. **`BOUNDARY` exterior label** (`dephier.hpp`).
+6. **`BOUNDARY` exterior label** (`dephier.hpp`).
    New sentinel `BOUNDARY = max-1` for cells that drain off a tile edge in a distributed build. It
    seeds/spreads through the flood exactly like the ocean (so the flood loop is unchanged) but is NOT a
    terminal sink — `PhaseCD` never sees it (the stitch reconciles it across tiles first). `PhaseAB`'s
    three exterior checks were generalized `OCEAN` → `OCEAN||BOUNDARY` (seed gathering, no-seeds guard,
    pit-finding skip); input validation now permits `NO_DEP`/`OCEAN`/`BOUNDARY`. A serial run has no
    `BOUNDARY` cells, so serial output is unchanged (verified byte-identical).
+
+7. **`ConstructHierarchy` takes any record derived from `Depression`**, and `ModFloor` is `inline` so that the header can
+   be included from more than one source file (2026-12-26).
+
+8. **A network entry point** (`network_hierarchy.hpp`, `network_of_cells.hpp`; 2026-12-26). New files; nothing that
+   exists calls them.
 
 ## Separate RichDEM PR (already prepared) — thread-safe GDAL registration
 
