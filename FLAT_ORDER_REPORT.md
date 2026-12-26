@@ -1,14 +1,118 @@
 # The order of equal-elevation cells: report
 
-**STATUS: IN PROGRESS**
+**STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-Work order: `HANDOFF_FLAT_ORDER.md`. Started 2026-12-26 on branch `network-hierarchy`, from `e9a6d83` (its code is that of
-`897297e`, which WTM vendored).
+Answers `HANDOFF_FLAT_ORDER.md`. **The commit to vendor: `114326d`.** The headers are now seven: `flood_order.hpp` is new.
 
-## Baseline, at 897297e
+## What now exists
 
-A leaf holds nothing when its sill is at the elevation of its own pit. Counted before any change:
+`include/dephier/flood_order.hpp`, the order in which the flood takes places of equal elevation. The raster, network, tiled,
+and MPI builds all use it:
 
-- 28 raster fixtures: 111 leaves, 11 of them of no depth (`kerry_test10` 3, `kerry_test11` 3, `kerry_test12` 4,
-  `kerry_test4` 1).
-- 400 random tied 30 x 30 grids with ocean cells at any level: 38,489 leaves, 3,817 of no depth.
+1. exits;
+2. cells that the flood has reached, those that it reached from the highest ground first;
+3. ocean cells;
+4. pits that it has not reached;
+
+and by cell number, the highest first, only among what is still equal.
+
+A depression is now always deeper than its sill. A flat that the flood reaches at its own level is claimed whole before any
+pit on it is taken, and a pit still unclaimed then has only higher ground around its flat.
+
+## The cause was as the handoff read it
+
+By cell number alone, a pit whose number is above those of the flood's front was taken first and became a depression with
+its sill at its own pit. On `~ 5 5 5 5 9` (`~` the ocean, at 0 m) that happens when the ocean is at the low-numbered end and
+not when the strip is turned round.
+
+| leaves, and of them those of no depth | 897297e | now |
+|---|---|---|
+| 27 raster fixtures in `test_cases` | 111, 11 | 100, 0 |
+| 400 random grids of 8 levels, ocean cells at any level | 38,489, 3817 | 34,672, 0 |
+
+The leaves of no depth are gone and the count of the others is unchanged.
+
+## One key more than was proposed
+
+WTM's agent proposed reached cells first, by cell number within each group. That was built, and it does remove the leaves of
+no depth. But on WTM's fixtures many plains still changed hands. In `golden/transient_test` a pond (90 m) stands in a plain
+(100 m) in the sea (0 m), and both reach the plain. WTM's heap took the cell added last, which is the one that was
+reached from higher ground, so the plain went with the pond. By cell number it went with the sea: 108 of 196 cells.
+
+So that part of the old order was not position, and it can be read from the ground in any box: the elevation that a cell was
+reached from. With it as a key, on the 37 WTM fixtures that are on this machine and have an ocean (rasters as `irf.cpp`
+reads them, against WTM's code at `6896f593`):
+
+| fixtures out of 37 where this agrees with WTM's old code | 897297e | reached first, by number | now |
+|---|---|---|---|
+| number of leaves | 32 | 36 | 36 |
+| every cell's first sill level | 20 | 23 | 36 |
+| the whole hierarchy, sill cells included | 16 | 20 | 21 |
+
+The one of 37 is `boundary_analytic/anbcN`: land at 0 m beside ocean at 0 m. The old code made it a leaf of no depth; it now
+drains to the ocean, as it would by an exit at its level.
+
+**What WTM should expect when it vendors this:**
+
+- Back to the old hierarchy: `adaptive_water`, `variable_porosity`, `snapshot_restart`, `boundary_consistency`,
+  `golden/runoff_test`.
+- The same leaves, cell for cell, and the same sill levels, with another sill cell where many tie (the rule of `sill.hpp`,
+  confirmed): `golden/transient_test`, `fsm_exit_path` (every arm), `fsm_cascade`, `et_eff`, `direct_to_runoff`,
+  `coupling_iteration`, `lake_in_solve`, `lake_in_solve_evaporation`. A golden reference that depends on where along a level
+  rim the water spills can still move.
+- Still different, by position in the old code: `fsm_fullness` (two ponds of one elevation share a plain),
+  `multilake` (2 cells change leaf; which lakes merge first differs for 144 cells), `golden/runoff_test_hi` (3 cells).
+- Not on this machine, so not measured: the nested basin of `lake_in_solve_sills`, and the Minneopa DEM. Its two flat
+  leaves (4770, 4775) and the basin's one should be gone, since no leaf can now be of no depth.
+
+## Tiled and MPI against serial
+
+| with the flat replay | 897297e | now |
+|---|---|---|
+| every fixture and split | 146 of 146 each | 146 of 146 each; 156 of 156 with the two new fixtures |
+| 44 random grids at 4 splits | stitch 175, MPI 119, of 176 | 176 and 176 |
+| 150 more grids of 2 to 5 levels at 4 splits | stitch 597, MPI 594, of 600 (by number, with the shared replay) | 600 and 600 |
+
+The replay followed the new order without a change to what it guarantees. Two faults that were there before came out:
+
+- **A pit at cell 0 was lost in the MPI replay**, because a depression was named by its pit's number and 0 is the ocean's.
+  56 of the 57 MPI failures in the second row. Fixed: the replay is one function (`tools/dh_replay.hpp`) in place of four
+  copies, and the ocean's name in it is not a cell number.
+- **A leaf of no depth at a seam could exist in serial and in no tile**, so that its cells had no depression to go to. The rest
+  of the failures. There are no such leaves now.
+
+Without the replay the stitch and MPI builds match serial on 127 of 146 combinations (126 before; five are better and four
+worse), and every volume is right. Flow directions on flats agree with serial everywhere, as before. At a seam, a cell with
+two equally low neighbors can point to the other one than in serial. That was so before; it is now 375 cells over the
+fixtures and Corsica's 1, against 358 and 1, and more in random noise (1824 against 1195). Following the new order there
+would take a second ring of cells across each seam. Not done; the comments in `drain()` say so.
+
+## Tests
+
+`ctest`: 36 of 36 in release and with assertions on. `network_hierarchy` passes without GDAL, and the sanitizers are clean but
+for the harmless shift in `radix_heap.hpp:130` that was there before. Real MPI on 2, 4, and 5 processes: `MPI-TREE-MATCH`.
+
+New, all failing at 897297e: five cases in `network_hierarchy` (H; those with a map try it in all eight ways that it can be
+turned and mirrored), `stitch_flat_at_seam`, `mpi_flat_at_seam`, `mpi_pit_at_first_cell`. Two more hold what was right
+already: a flat that nothing reaches, and the replay on the new flat fixture. The 12 boxes: 0 cells differ.
+
+| taken out | caught by |
+|---|---|
+| unreached pits after the ocean | `network_hierarchy` |
+| unreached pits after reached cells | `network_hierarchy`, both `flat_at_seam` |
+| the ocean after reached cells | `network_hierarchy` |
+| exits first | `network_hierarchy` |
+| the ground reached from: reversed, or left out | `network_hierarchy` |
+| the same, in the replay only | `flat_partition_replay_proof`, `flat_label_distributed` |
+| the ocean's own name in the replay | `mpi_pit_at_first_cell` |
+
+**Cost**, 1200 x 1200 cells, one thread, best of 5: rough ground 1.29 s against 1.30 s; eight levels 0.70 against 0.80;
+terraces 0.18 against 0.21; one plain 0.19 against 0.25.
+
+## Choices for Andy to confirm
+
+1. Of two fronts that reach a flat, the one from the higher ground gets it. This is what Barnes's queue did and what WTM's
+   references were made with. It is not the rule for sills, by which water goes to the lower ground.
+2. Land at the ocean's level beside the ocean drains to it, where the old code made it a depression of no depth.
+
+8 of the 28 raster fixtures (Corsica among them) change their serial tree; item 5 in `RICHARD_REVIEW_NOTES.md`.
