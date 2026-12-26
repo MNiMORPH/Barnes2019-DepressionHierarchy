@@ -16,6 +16,15 @@ add_library(dephier INTERFACE)
 target_include_directories(dephier INTERFACE include/)
 target_compile_features(dephier INTERFACE cxx_auto_type cxx_std_17)
 
+# The hierarchy of a network of cells (network_hierarchy.hpp), its builders, and the order of the sills. Compiled
+# without GDAL, because a program that uses only the network path must not need it: hence richdem's own source and
+# headers here, not the richdem target, which brings GDAL with it.
+add_executable(network_hierarchy_test.exe tools/network_hierarchy_test.cpp submodules/richdem/src/richdem.cpp)
+target_include_directories(network_hierarchy_test.exe PRIVATE include submodules/richdem/include)
+target_compile_features(network_hierarchy_test.exe PRIVATE cxx_std_20)
+target_compile_definitions(network_hierarchy_test.exe PRIVATE RICHDEM_NO_PROGRESS)
+add_test(NAME network_hierarchy COMMAND network_hierarchy_test.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases)
+
 if(USE_GDAL AND GDAL_FOUND)
   add_executable(dephier.exe src/main.cpp)
   target_link_libraries(dephier.exe PRIVATE dephier richdem)
