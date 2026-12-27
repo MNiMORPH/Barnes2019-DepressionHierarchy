@@ -25,6 +25,13 @@ target_compile_features(network_hierarchy_test.exe PRIVATE cxx_std_20)
 target_compile_definitions(network_hierarchy_test.exe PRIVATE RICHDEM_NO_PROGRESS)
 add_test(NAME network_hierarchy COMMAND network_hierarchy_test.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases)
 
+# The depressions that a tiled build gives the cells to (tools/dh_drainage.hpp), against the serial flood. Also without GDAL.
+add_executable(tiled_drainage_test.exe tools/tiled_drainage_test.cpp submodules/richdem/src/richdem.cpp)
+target_include_directories(tiled_drainage_test.exe PRIVATE include submodules/richdem/include)
+target_compile_features(tiled_drainage_test.exe PRIVATE cxx_std_20)
+target_compile_definitions(tiled_drainage_test.exe PRIVATE RICHDEM_NO_PROGRESS)
+add_test(NAME tiled_drainage COMMAND tiled_drainage_test.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases)
+
 if(USE_GDAL AND GDAL_FOUND)
   add_executable(dephier.exe src/main.cpp)
   target_link_libraries(dephier.exe PRIVATE dephier richdem)
