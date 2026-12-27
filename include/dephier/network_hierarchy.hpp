@@ -173,8 +173,9 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
     }
 
   //The queue gives the lowest first, and equals in the order of flood_order.hpp. An exit
-  //is in it at its level. So a flat that the flood has reached, or that has an exit at its
-  //own level, drains that way and does not become a depression of no depth.
+  //is in it at its level. So a flat that the flood has reached goes with the lowest
+  //ground beside it, and one that has only an exit at its own level drains by that. Neither
+  //becomes a depression of no depth.
   PriorityQueue<float> pq;
   using Place = FloodPlace<float>;
 

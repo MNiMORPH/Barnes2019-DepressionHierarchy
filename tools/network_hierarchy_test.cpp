@@ -321,6 +321,22 @@ TEST_CASE("D. A flat that reaches an exit at its own level drains by it"){
   CHECK(h.receiver==Cells{1, 2, DRAINS_OUT});
 }
 
+TEST_CASE("D. An exit at a flat's own level is ground at that level: the flat goes with lower ground beside it"){
+  for(int turned=0;turned<2;turned++){
+    CAPTURE(turned);
+    const auto h = turned ? dh::GetNetworkDepressionHierarchy(row_of({2,5,5,5,5}, Exit{S,0.0f}, Exit{B,5.0f}))
+                          : dh::GetNetworkDepressionHierarchy(row_of({5,5,5,5,2}, Exit{B,5.0f}, Exit{S,0.0f}));
+    CHECK(h.deps.size()==1);
+    CHECK(h.cell_leaves_by==Kinds{S,S,S,S,S});
+  }
+  // A pond beside the flat holds nothing back: its water has an exit at the level of its sill
+  const auto h = dh::GetNetworkDepressionHierarchy(row_of({5,5,5,2,9}, Exit{B,5.0f}, Exit{}));
+  REQUIRE(h.deps.size()==2);
+  CHECK(h.label==Labels{1,1,1,1,1});
+  CHECK(h.deps[1].out_elev==5);
+  CHECK(h.spill_leaves_by[1]==B);
+}
+
 // ---- E. ties between sills ----
 
 // Both ways round, so that a choice by position cannot pass

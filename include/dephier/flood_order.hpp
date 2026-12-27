@@ -1,10 +1,10 @@
 //THE ORDER IN WHICH THE FLOOD TAKES PLACES OF EQUAL ELEVATION.
 //
 //The flood takes the lowest place first. Where several are equally low:
-//  1. exits, where water leaves a network (network_hierarchy.hpp);
-//  2. cells that the flood has reached, those that it reached from the lowest ground first;
-//  3. ocean cells;
-//  4. pits that it has not reached.
+//  1. cells that the flood has reached, those that it reached from the lowest ground first;
+//  2. exits, where water leaves a network (network_hierarchy.hpp), and then ocean cells: both are
+//     ground at the very elevation that is being taken, with nothing lower known beyond;
+//  3. pits that it has not reached.
 //What is still equal goes by cell number, the highest first.
 //
 //So where several waters come to a flat, it goes with the one that has the lowest ground beside it, as a
@@ -32,7 +32,7 @@ namespace richdem::dephier {
 
 template<class elev_t>
 struct FloodPlace {
-  enum class Kind : std::uint8_t { UNREACHED_PIT, OCEAN_CELL, REACHED, EXIT }; //The last is taken first
+  enum class Kind : std::uint8_t { UNREACHED_PIT, OCEAN_CELL, EXIT, REACHED }; //The last is taken first
 
   elev_t        from;  //The elevation of the cell that it was reached from. Its own if it was not reached.
   std::uint32_t cell;
