@@ -7,14 +7,14 @@
 //  4. pits that it has not reached.
 //What is still equal goes by cell number, the highest first.
 //
-//Barnes et al. took the place that was added to the queue last. That is this order, for the pits are
-//added before the flood starts and the flood climbs, so what it added last it reached from the
-//highest ground. But "last" also depends on how the map was swept wherever the ground does not
-//decide, and so on where the map is cut. Here the cell number decides that: cells keep their order in
-//any box or tile, so the flood takes them in the same order in all of them.
+//The reason for the order is that the ground alone decides it, down to the cell number, which keeps
+//its order in any box or tile. So a map has one answer, however it is swept or cut, and the answer for
+//a flat can be read from the cells around it without a flood (tools/dh_drainage.hpp).
 //
-//The ocean cells are the one departure: they too were added before the flood, after which the pits
-//were. Here they come before the pits.
+//DEPRESSIONS ARE NOT MARKED AS IN THE ORIGINAL DEPRESSION HIERARCHY (Barnes et al.), which took the place
+//that was added to the queue last. Where the ground differs that is often the same choice, since the
+//flood climbs and what it added last it reached from the highest ground. Where the ground does not
+//differ, it was an accident of the sweep. Agreement with the original is not a reason for any rule here.
 //
 //So a pit becomes a depression only when no cell that has a label is left to take at its elevation.
 //By then the flood has spread over every flat that it had reached there, and a pit still without a

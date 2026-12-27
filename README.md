@@ -143,23 +143,21 @@ fills with lakes.
 **Parallel vs. serial.** The distributed build is validated against the serial
 `GetDepressionHierarchy` as the differential oracle. On this clip:
 
-| build | depression tree | total depression volume | flat flowdirs |
+| build | depression tree | total depression volume | every cell's depression, and flow direction |
 |---|---|---|---|
-| serial (1 tile) | 162 nodes (153 basins) | 4794 | — |
-| distributed, 2 tiles | **162 nodes (bit-identical)** | **4794 (=serial)** | `flat_diff=0` |
-| distributed, 3 tiles | **162 nodes (bit-identical)** | **4794 (=serial)** | `flat_diff=0` |
-| distributed, 4 tiles | 162 nodes | **4794 (=serial)** | `flat_diff=0` |
+| serial (1 tile) | 162 nodes (153 basins) | 4794 | |
+| distributed, 2, 3, or 4 tiles | **162 nodes (bit-identical)** | **4794 (=serial)** | as serial |
 
-Every tiling reproduces the serial build to the accepted bar — **correct depression
-volumes and a valid hierarchy** — with the per-rank flat resolution bit-identical
-to serial (`flat_diff=0`). The 2- and 3-tile trees are
-byte-for-byte identical; at 4 tiles the tree has as many nodes and differs at a tie between outlets (a documented
-class, volume-preserving), which the flat replay removes (`DH_FLAT_PARTITION_REPLAY`).
+The result does not depend on the tiling, and there is no setting to choose.
+
+**Ties are not settled as in the original Depression Hierarchy.** Where the ground is level or sills are equally high, the
+original took whichever cell its sweep came to first. Here the ground decides, by rules that give one answer however the
+map is swept or cut: `include/dephier/flood_order.hpp` for flats, `include/dephier/sill.hpp` for sills. On ground
+without ties nothing changes.
 
 How the build is validated at *every* scale — bit-identity against serial where serial
-can run, and split-invariance where it can't — is written up in `VALIDATION.md`. The
-footprint-vs-exactness run modes (default / uncapped replay / capped replay) and how to
-choose among them are in `BENCHMARKS.md`.
+can run, and split-invariance where it can't — is written up in `VALIDATION.md`. Time and
+memory are in `BENCHMARKS.md`.
 
 **Reproduce:**
 

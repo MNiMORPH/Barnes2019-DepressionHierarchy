@@ -2,6 +2,10 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
+**Since then (2026-12-27):** the replay described below is retired. The tiled and MPI builds decide each flat once
+(`tools/dh_drainage.hpp`) and equal serial without a setting; see `BENCHMARKS.md`. The headers in `include/` give the same
+results as at `114326d` (only comments changed), so WTM has nothing to vendor again.
+
 Answers `HANDOFF_FLAT_ORDER.md`. **The commit to vendor: `114326d`.** The headers are now seven: `flood_order.hpp` is new.
 
 ## What now exists

@@ -15,8 +15,9 @@ the deterministic sort stays as-is (see #2's Perf caveat). Only the `dephier.hpp
 `radix_heap.hpp` changes (the two lists below) are candidates for the upstream PR; the distributed harness
 (`dephier_mpi.cpp`, `dephier_stitch.cpp`) is fork-only. Status since the last note: the distributed build is
 complete (ENH-8) and **bit-identical to serial** across the fixture sweep — that bit-identity rests on the
-serial-determinism changes #1–#3 here **plus** an exact *reproduction* of your flat labelling (the pit-index
-flood replay — NOT a serial change; it matches your algorithm rather than altering it).
+serial-determinism changes #1–#5 here. The tiled builds no longer replay your flood to reproduce its flat labels (2026-12-27):
+with #5 the ground decides them, so they are computed directly (`tools/dh_drainage.hpp`). So on ground with ties the
+depressions are not marked as in the published algorithm, serial included, and we do not claim that they are.
 
 Two updates since (2026-07-30): (a) a **separate, ready-to-open RichDEM PR** — a thread-safety fix for
 `Array2D`'s `GDALAllRegister()` call (new section below); not a dephier change and not a serial-output

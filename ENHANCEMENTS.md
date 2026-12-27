@@ -462,8 +462,12 @@ Progress this session on the split-invariance program the diagnostic measures:
 
 **Update 2026-12-26:** the flood's order among cells of one elevation is now in `include/dephier/flood_order.hpp`: cells
 that it has reached, those reached from the highest ground first; then ocean cells; then unreached pits; and the highest
-cell index only after that. Where this entry says "highest-index-first", read that order. The replay follows it, and is
-one function for all its users (`tools/dh_replay.hpp`).
+cell index only after that. Where this entry says "highest-index-first", read that order.
+
+**Update 2026-12-27: superseded.** The flood is no longer replayed. With the order above, what a flat goes to can be read
+from the cells around it, so each flat is decided once (`tools/dh_drainage.hpp`), as this entry's idea had it: from the
+ground, with only columns beside the seams crossing them. The replay, its flag, and its tools are gone. What follows is the
+history.
 
 **Status:** RESOLVED IN-PROCESS 2026-07-29 — but NOT the way this entry first imagined (see below). The
 "geometry-deterministic nearest-pit rule that changes serial labels" turned out to be the wrong model: the
@@ -535,6 +539,11 @@ Serial's flat label is order-DEPENDENT (highest-index-first flood pop order), so
 ---
 
 ## ENH-8: distribute the flat-label REPLAY per-rank ("v2", fully O(cap·boundary))
+
+**Update 2026-12-27: retired.** Replaced by `tools/dh_drainage.hpp`, which is exact and holds one column beside each seam. Its
+rule for stopping the growth of the halo was not safe: `flat_label_distributed`, which had the same rule from a smaller start,
+stopped too early on 103 of 180 grids made of wide flats. The halo cap, the conduit resolution, and the collapse pass
+(`dh_collapse.hpp`) went with it: they put right at the seams what is now right from the start. What follows is the history.
 
 **Status:** **DONE 2026-07-29; made the PRIMARY (and only) path 2026-07-30** (GitHub issue #4, MNiMORPH
 fork). `DH_FLAT_PARTITION_REPLAY` now drives the fully per-rank chained-halo replay; the historical rank-0

@@ -7,39 +7,38 @@ it stays right at scales the first can't reach.
 
 ## Pillar 1 — Exactness: an equivalence proof against serial
 
-The distributed build can reproduce the **bit-identical** serial depression hierarchy — same tree, down to
+The distributed build gives the **bit-identical** serial depression hierarchy — same tree, down to
 the canonical signature (per-node `pit_elev`, `out_elev`, `cell_count`, `dep_vol`; see `tools/dh_canonical.hpp`).
 This is not a spot-check; it is an equivalence demonstration of the *entire* pipeline:
 
-- per-tile flood (`FloodAndAssignDepressions`),
-- namespace remap (per-tile → global depression labels),
-- conduit resolution (BOUNDARY cells resolved across seams),
-- the flat-label replay (`DH_FLAT_PARTITION_REPLAY`, uncapped) — reproduces serial's exact flat partition,
-- outlet re-derivation + cross-seam `HandleEdge`,
+- the leaf depression of every cell, tile by tile (`tools/dh_drainage.hpp`),
+- outlets within tiles + cross-seam `HandleEdge`,
 - grid-free hierarchy assembly (`ConstructHierarchy`),
 - distributed volumes (per-rank marginal walk reduced to rank 0).
 
-If all of that yields serial's exact tree, the decomposition has not changed the computation — the network
-*is* serial's algorithm, just cut into tiles and message-passed. Verified across the committed fixture suite
-plus exhaustive single-seam and multi-seam fractal sweeps (adversarial fractals, Corsica, pit-on-seam
-fixtures), encoded as bit-identical CTest cases: `mpi_flat_partition_replay`, `mpi_flat_replay_chained`,
-`mpi_flat_replay_canonical`, `flat_partition_replay_proof`, and the `stitch_*` in-process checks. The
-in-process stitch matches serial bit-for-bit across the whole sweep; the real-MPI build validates the tree
-on rank 0 (`mpi_real_tree_*`).
+If all of that yields serial's exact tree, the decomposition has not changed the result. Both tiled programs check three
+things against serial on the full grid and exit nonzero if any fails (`tools/dh_check.hpp`):
 
-Bit-identity rests on two deterministic rules that **change serial output** and are therefore flagged
-for upstream review (see `RICHARD_REVIEW_NOTES.md`): the order of the sills (`include/dephier/sill.hpp`: elevation,
-then the lower ground beyond, then the lower cell number), by which each full depression chooses its way out, and the
-order in which the flood takes cells of equal elevation (`include/dephier/flood_order.hpp`). It also relies on *reproducing* serial's
-flat labelling (the flood replay, `tools/dh_replay.hpp`) rather than altering it — a match to the algorithm, not a change.
+- **labels:** every cell is in the same leaf depression, named by its pit;
+- **tree:** the canonical signature, and the total volume;
+- **flow directions:** they do not depend on the cuts, and where a cell has a lower neighbor they are serial's. One choice is
+  left out: where several cells of one flat are equally low beside a cell, serial takes the one that its sweep reached first,
+  which the ground does not determine. Such cells lead to the same depression and are counted as `tied`.
 
-### What this buys for the non-exact run modes
+The labels do not come from a flood, so this is a comparison of two methods and not of one with itself.
+`tools/tiled_drainage_test.cpp` (CTest `tiled_drainage`) compares them on every DEM of `test_cases` in tiles down to one column
+wide, on 4000 random maps that are mostly flats, cut at random, and on flats drawn by hand. The `stitch_*`, `mpi_*`, and
+`mpi_real_*` cases run the whole pipeline.
 
-The exact mode is opt-in. The default (no replay) and capped-replay modes are **not** unvalidated code — they
-are the *same proven pipeline* run with a deliberate, characterized relaxation. Every difference from serial
-falls in a named, measured class — flat-cell tie-breaks and the meta-vs-`ocean_linked` binarization tie-break
-— and every one is `VOL-MATCH` (volume-correct) and a valid tree. So the non-exact modes are a validated
-engine at a bounded, understood approximation, not a leap of faith. (See `BENCHMARKS.md` → "Choosing a mode".)
+Serial and tiled agree because the ground alone decides every tie, by two rules that **change serial output** and are
+flagged for upstream review (see `RICHARD_REVIEW_NOTES.md`): the order of the sills (`include/dephier/sill.hpp`), by which
+each full depression chooses its way out, and the order in which the flood takes cells of equal elevation
+(`include/dephier/flood_order.hpp`).
+
+**Depressions are therefore not marked as in the original Depression Hierarchy** (Barnes et al.), which settled such ties by
+the order of its sweep. On ground without ties the two are the same. With ties, agreement with the original is neither
+expected nor tested, and is not a reason for a rule: a rule stands if the ground decides it and it is the same however the map
+is cut.
 
 ## Pillar 2 — Split-invariance: a serial-free self-check at scale
 
