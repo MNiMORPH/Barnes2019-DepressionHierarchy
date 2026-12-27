@@ -2,7 +2,25 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-**Since then (2026-12-27), two changes. The commit to vendor is now `8d10030b`, not `114326d`.**
+**Do not vendor yet.** The rules below hold as of `c7e31fb7`, but Andy is still considering the last resort between equals (now
+the cell number). WTM's references should move once, after that.
+
+**The rules (Andy, 2026-12-27).** Three come from the ground:
+
+1. Water goes to the lowest ground beside it.
+2. A flat is one place, both when a depression claims it and when water crosses it as a rim. The ground beyond a flat rim is
+   the lowest ground beside the flat.
+3. An exit is ground at its own level, and has no precedence. A flat with lower ground beside it goes there.
+
+Rule 1 was in `8d10030b`. Rules 2 and 3 are new in `c7e31fb7`: before, a lake went over a one-cell rim to 4 m instead of a wider
+one to 1 m, and a flat at 5 m left by an exit at 5 m past ground at 2 m. Against `8d10030b`: 4 of 31 raster fixtures change
+their tree (`kerry_test5`, `6`, `12`, `testdem10`), and 3 of 37 WTM fixtures, read as rasters, change where a lake spills
+or what it owns (`golden/transient_test`, `fsm_exit_path` with the exit on the right, `fsm_cascade`). Sills and volumes agree
+with WTM's old code on 36 of 37, as before. The network with catchment-boundary exits, which rule 3 is about, was not
+compared on WTM's fixtures. The tiled and MPI builds equal serial everywhere. The flood takes as long as before and holds
+one more number for each cell.
+
+**Since then (2026-12-27), two changes, first in `8d10030b`.**
 
 1. **A flat goes with the lowest ground beside it, not the highest.** Andy: "If so, lower first." This replaces choice 1 at
    the end, which he had confirmed the day before, and agrees with the rule for sills. "Beside it" is local: the ground just

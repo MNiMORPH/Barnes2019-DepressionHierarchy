@@ -119,8 +119,8 @@ hierarchy that `GetDepressionHierarchy` gives it. Header-only, C++20, no GDAL.
     const auto h = dh::GetNetworkDepressionHierarchy(net);     // h.deps, h.label, h.receiver, h.spill_leaves_by, ...
 
 Which way does a full depression spill when several sills tie? In every build here
-(raster, network, tiled, and MPI), over the one with the lowest ground beyond it. The
-rule is defined once, in `include/dephier/sill.hpp`.
+(raster, network, tiled, and MPI), over the one with the lowest ground beyond it,
+and a flat rim counts as one place. The rule is defined once, in `include/dephier/sill.hpp`.
 
 Distributed (parallel) build — worked example: Corsica
 ======================================================

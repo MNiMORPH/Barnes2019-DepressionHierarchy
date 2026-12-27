@@ -462,7 +462,7 @@ Progress this session on the split-invariance program the diagnostic measures:
 
 **Update 2026-12-26:** the flood's order among cells of one elevation is now in `include/dephier/flood_order.hpp`: cells
 that it has reached, those reached from the lowest ground first; then ocean cells; then unreached pits; and the highest
-cell index only after that. Where this entry says "highest-index-first", read that order.
+cell index only after that. (Exits of a network come after the reached cells.) Where this entry says "highest-index-first", read that order.
 
 **Update 2026-12-27: superseded.** The flood is no longer replayed. With the order above, what a flat goes to can be read
 from the cells around it, so each flat is decided once (`tools/dh_drainage.hpp`), as this entry's idea had it: from the
