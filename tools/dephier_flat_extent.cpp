@@ -1,11 +1,8 @@
 // dephier_flat_extent -- connected-flat size/extent statistics for a DEM.
 //
-// The distributed DepressionHierarchy resolves flat flowdirs per-tile with an adaptive
-// boundary halo (PARALLEL_DEPHIER_ENGINEERING.md section 6, move 2). That halo grows to
-// a flat's cross-seam EXTENT, so the largest flat's bounding-box dimension is the
-// worst-case per-rank halo. This tool measures the flat-extent distribution on real
-// tiles so the tile size (and whether the strict-O(boundary) iterative-exchange fallback
-// is needed) can be chosen from data, the way section 8 sized centralized Phase C.
+// Written to size the halo that the tiled builds once grew to a flat's extent across a seam. They now need one column
+// whatever the extent (dh_drainage.hpp, dh_flats.hpp); what still grows with it is the number of rounds in which flow
+// directions on flats settle (ResolveFlatFlowdirsRelaxedPerRank).
 //
 // Uses richdem's Barnes-2014 flat labelling (resolve_flats_barnes) to group connected
 // flats, then reports each group's cell count and bounding box. Emits a machine-readable

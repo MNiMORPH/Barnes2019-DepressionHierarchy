@@ -1,6 +1,5 @@
 // dephier_mpi -- distributed DepressionHierarchy on the thread-comm shim (comm_thread.hpp),
-// the no-cluster validation transport that ports to real MPI unchanged. Built incrementally,
-// each increment diffed against an in-process oracle exactly as tools/dephier_stitch.cpp was.
+// the no-cluster validation transport that ports to real MPI unchanged. 
 //
 // Design principle (Wickert): keep everything LOCAL as much as possible -- each rank owns one
 // tile, runs on its own columns, and only 1-cell perimeter strips cross a seam. Nothing gathers
@@ -8,15 +7,11 @@
 // mirrors richdem's parallel_priority_flood, which writes each filled tile to disk itself and
 // ships only its edge/graph up (main.cpp:328 saveGDAL vs :654 CommSend(job1)).
 //
-// INCREMENT 1 (this file): per-rank Phase A/B with a halo-exchanged BOUNDARY pre-label.
-//   * component 2 (per-rank FloodAndAssignDepressions) + component 3 (perimeter-strip exchange) of the plan.
-//   * Each rank extracts its own DEM columns, exchanges its 1-column edge elevations with its
-//     seam neighbours via the shim, computes the BOUNDARY pre-label from own+halo columns
-//     (no full grid), and runs FloodAndAssignDepressions locally.
-//   * ORACLE: the same per-tile FloodAndAssignDepressions but with BOUNDARY computed from the FULL grid (the
-//     tools/dephier_stitch.cpp per-tile step). The distributed label+fd must be bit-identical.
-//   Verifies: (a) the shim moves DH edge strips across a multi-rank line with no deadlock, and
-//   (b) BOUNDARY-from-a-1-column-halo == BOUNDARY-from-the-full-grid (the local-first claim).
+// Each rank holds its own columns and one more on each side. It gives every own cell to a leaf depression without flooding
+// (dh_drainage.hpp), finds the outlets between them (dh_outlets.hpp), and sends both to rank 0, which assembles the tree.
+// The in-process stitch (dephier_stitch.cpp) runs the same steps by function calls.
+//
+// VERIFIED against the serial flood on the full grid, in this program: labels, tree, volumes, flow directions.
 
 // Comm backend: the thread shim (in-process validation) by default, or real MPI when built with
 // -DDH_USE_MPI (one rank per process; launch with `mpirun -np <ntiles>`). Both expose the same
@@ -27,12 +22,13 @@
 #include "tools/comm_thread.hpp"
 #endif
 #include "dh_canonical.hpp"   // dhtest::canonicalize / invariants (shared with the stitch)
-#include "dh_collapse.hpp"    // CollapseSeamArtifacts            (shared with the stitch)
+#include "dh_check.hpp"       // CheckLabels, CheckFlowdirs       (shared with the stitch)
+#include "dh_drainage.hpp"    // TileDrainage, JoinFlats/Drainage (shared with the stitch)
 #include "dh_flats.hpp"       // ResolveFlatFlowdirs[_*]        (shared with the stitch)
 #include "dh_outlets.hpp"     // OutletDB / outlet_scan_*         (shared with the stitch, ENH-5)
-#include "dh_replay.hpp"      // ReplayFloodLabels               (shared with the stitch)
 
 #include <dephier/dephier.hpp>
+#include <cereal/types/utility.hpp>
 #include <richdem/common/Array2D.hpp>
 
 #include <cmath>
@@ -59,12 +55,15 @@ void serialize(Ar &ar, Depression<E> &d){
      d.lchild, d.rchild, d.ocean_parent, d.ocean_linked, d.dep_label,
      d.cell_count, d.dep_vol, d.water_vol, d.total_elevation);
 }
+template<class Ar, class E>
+void serialize(Ar &ar, FloodPlace<E> &p){ ar(p.from, p.cell, p.kind); }
 }}
+template<class Ar> void serialize(Ar &ar, CutFlats &f){ ar(f.flat, f.winner, f.joined); }
+template<class Ar> void serialize(Ar &ar, TileEnds &e){ ar(e.cell, e.label, e.out, e.asks); }
 
 using dh::dh_label_t;
 using dh::OCEAN;
 using dh::NO_DEP;
-using dh::BOUNDARY;
 
 // Outlet DB key/value: one entry per depression pair and direction (from, to) -> its lowest sill (cells by global index).
 using OutKey = std::pair<dh_label_t,dh_label_t>;
@@ -88,14 +87,6 @@ static rd::Array2D<dh_label_t> ocean_labels(const rd::Array2D<float> &dem, float
   return label;
 }
 
-// Local label -> global label. Sentinels (OCEAN, BOUNDARY) are global as-is; a real local
-// depression k maps to offset+(k-1). Identical to Tile::g() in the stitch. Used by both the
-// oracle section and the distributed rank stages.
-static dh_label_t gmap(dh_label_t local, dh_label_t offset){
-  if(local==OCEAN || local==BOUNDARY) return local;
-  return offset + (local - 1);
-}
-
 // A 1-column perimeter strip: elevation + ocean flag down a seam-edge column. This is the
 // message that crosses a rank boundary (cereal-serialized by the shim). Ocean is shipped
 // explicitly so the receiver's is_ocean() is bit-identical to the sender's (no re-derivation
@@ -106,16 +97,6 @@ struct EdgeStrip {
   std::vector<uint8_t> nodata;   // distinguish a noData cell from an ocean-valued land neighbour
   template<class Ar> void serialize(Ar &ar){ ar(elev, ocean, nodata); }
 };
-
-// Conduit resolution messages (eng-doc section 2), all keyed on a global (gx,gy) cell.
-//   LWRec  -- a BOUNDARY cell's Phase-1 result: a terminal GLOBAL label, or an EXIT to a
-//             cross-seam cell (ex,ey). One per BOUNDARY cell (O(boundary) per rank).
-//   CellLab-- (gx,gy)->global label; used both for shipping a rank's edge-column labels
-//             (so rank 0 can read an EXIT target's label) and for scattering resolved labels.
-struct LWRec  { int32_t gx,gy; uint8_t terminal; dh_label_t label; int32_t ex,ey;
-                template<class Ar> void serialize(Ar &ar){ ar(gx,gy,terminal,label,ex,ey); } };
-struct CellLab{ int32_t gx,gy; dh_label_t label;
-                template<class Ar> void serialize(Ar &ar){ ar(gx,gy,label); } };
 
 // Outlet-set messages (eng-doc component 4).
 //   ResStrip -- a resolved edge column {global label, elevation, noData flag, elevation its water runs
@@ -132,21 +113,11 @@ struct ORec    { dh_label_t from, to; OutVal sill;
 // (not just the tree) can run there. Array2D has no cereal serializer, so ship the raw row-major data
 // + dims. O(N) to rank 0 -- validation-grade only (the algorithm itself never gathers a per-cell field).
 struct DistSlice {
-  int32_t w=0, h=0; int32_t nboundary=0, ndep=0; dh_label_t offset=0;
-  std::vector<dh_label_t> label, glab, glab_pc;
-  std::vector<int8_t>     fd, gfix;
-  template<class Ar> void serialize(Ar &ar){ ar(w,h,nboundary,ndep,offset,label,glab,glab_pc,fd,gfix); }
+  int32_t w=0, h=0;
+  std::vector<dh_label_t> label;
+  std::vector<int8_t>     fd;
+  template<class Ar> void serialize(Ar &ar){ ar(w,h,label,fd); }
 };
-
-// ENH-8 wire types. Band: a contiguous run of global columns [g0,g0+n) with elevation, ocean flag, and
-// pre-reconciliation glab -- relayed between neighbours to grow a rank's flat-replay halo. RbLeaf below.
-struct Band   { int32_t g0=0, n=0; std::vector<float> e; std::vector<uint8_t> o; std::vector<dh_label_t> g;
-                template<class Ar> void serialize(Ar &ar){ ar(g0,n,e,o,g); } };
-// RbLeaf: for the stitch-style canonicalisation -- pairs (rb, leaf) where rb is a replay basin's PIT global
-// cell index and leaf a global depression label whose pit lies in that basin. Gathered to rank 0 to pick the
-// survivor (min leaf per rb) and its true-pit stamp, then broadcast back so every rank maps its own cells.
-struct RbLeaf { std::vector<int64_t> rb; std::vector<dh_label_t> leaf;
-                template<class Ar> void serialize(Ar &ar){ ar(rb,leaf); } };
 
 // Seam exchange + convergence for the per-rank flat resolution (dh_flats.hpp ResolveFlatFlowdirsRelaxedPerRank).
 // exch(): send my owned edge columns to my seam neighbours and receive theirs into the halos (CommSend is
@@ -171,34 +142,25 @@ struct FlatComm {
 
 // Message tags for the distributed pipeline (file scope so the stage functions can use them).
 enum { TAG_L2R=1, TAG_R2L=2, TAG_COUNT=3, TAG_OFFSET=4,       // strip dirs; count->rank0; offset->rank r
-       TAG_LW=5, TAG_EDGE=6, TAG_RESOLVED=7,                  // conduit: Phase-1 recs / edge labels / results
-       TAG_RES_LEFT=8, TAG_ODB_INTRA=9, TAG_ODB_EDGE=10,      // outlets: resolved edge strip / intra-db / edge-db
+       TAG_CUT_FLATS=5, TAG_ENDS=6, TAG_ANSWERS=7,            // drainage: flats at seams / ends at seams / labels asked for
+       TAG_RES_LEFT=8, TAG_ODB_INTRA=9, TAG_ODB_EDGE=10,      // outlets: labeled edge strip / intra-db / edge-db
        TAG_DEPREC=11,                                         // depression records -> rank 0
        TAG_TREE_E=12, TAG_TREE_P=13,                          // Phase D: broadcast tree out_elev / parent
        TAG_MARG_C=14, TAG_MARG_E=15,                          // Phase D: reduce marginal cell_count / total_elev
        TAG_DISTSLICE=16,                                      // gather per-cell grid slices to rank 0 (MPI verify)
        TAG_FLAT_L=17, TAG_FLAT_R=18,                          // ENH-1 per-rank flats: seam field columns (L/R dir)
        TAG_FLAT_CHG=19, TAG_FLAT_CONT=20,                     // ENH-1 per-rank flats: convergence gather / continue
-       TAG_HALO_L=23, TAG_HALO_R=24,                          // ENH-8: chained halo band (L/R dir; dem+glab+ocean)
-       TAG_HALO_CHG=25, TAG_HALO_CONT=26,                     // ENH-8: convergence all-reduce (2-stable)
-       TAG_REP=27, TAG_FLREL=28 };                            // ENH-8: rb->leaf survivor gather/bcast; used-label + densify map
+       TAG_COL_L=21, TAG_COL_R=22 };                          // drainage: columns beside a seam (L/R dir)
 
 // Per-rank state + shared environment for the distributed build, so the pipeline reads as a sequence of
 // stage(ctx, ...) calls instead of one ~500-line lambda. The environment refs (full/bounds/dims) are
 // identical on every rank; the arrays/objects are this rank's own, produced as the stages run. The
-// halo-aware accessors (elev/is_ocean/drain_local, over own columns + the two 1-column halos) and tile_of
-// are the utilities the stages share.
-// Per-tile result slot: the tile's grids + counts, filled by the oracle loop and by each rank's
-// ship_for_verify, then compared cell-for-cell in the verification section.
+// halo-aware accessors (elev/is_ocean, over own columns + the two 1-column halos) are what the
+// stages share.
+// Per-tile result slot, filled by each rank's ship_for_verify and compared with serial in the verification section.
 struct Result {
-  rd::Array2D<dh_label_t> label;      // tile-LOCAL labels (OCEAN/BOUNDARY sentinels + local deps)
+  rd::Array2D<dh_label_t> label;       // leaf depression of each own cell, by global label
   rd::Array2D<int8_t>     fd;
-  rd::Array2D<dh_label_t> glab;        // tile slice remapped into the GLOBAL namespace (pre-conduit)
-  rd::Array2D<dh_label_t> glab_pc;     // same, after conduit resolution (BOUNDARY cells resolved)
-  rd::Array2D<int8_t>     gfix;        // tile flood flowdirs with the seam fix-up applied (pre-flats)
-  int        nboundary = 0;
-  int        ndep      = 0;            // local depressions, excl. ocean node 0 (deps.size()-1)
-  dh_label_t offset    = 0;            // this tile's global label offset (prefix sum)
 };
 
 struct RankCtx {
@@ -206,29 +168,18 @@ struct RankCtx {
   const std::vector<int>&   bounds;
   int   W, H, ntiles;
   float ocean_level;
-  int   halo_cap;
   int   r, x0, x1, w;                          // this rank's tile: columns [x0,x1), width w
   rd::Array2D<float>              dem;          // per-rank state, filled as the pipeline runs
-  rd::Array2D<dh_label_t>         label, glab, glab_pc;
-  rd::Array2D<int8_t>             fd, gfix;
-  dh::DepressionHierarchy<float>  deps;
-  std::vector<dh::Outlet<float>>  outlets;
-  dh_label_t                      myoffset = 1;
-  int                             nboundary = 0;   // BOUNDARY cells pre-labelled (for verification)
-  std::vector<int>                seam_cols;        // this tile's internal-seam edge columns
+  rd::Array2D<dh_label_t>         label;        // global labels
+  rd::Array2D<int8_t>             fd;
+  std::vector<dh::Depression<float>> leaves;    // one for each own pit
   EdgeStrip                       haloL, haloR;
-  // Flat-label reconciliation (ENH-8) results, produced in reconcile_flats and consumed in
-  // gather_and_assemble (rank 0 only; empty when DH_FLAT_PARTITION_REPLAY is off).
-  std::vector<dh_label_t>         fl_relabel;       // old global label -> dense survivor id, or NO_VALUE if dropped
-  dh_label_t                      fl_ndense = 0;    // compacted node count (survivors + ocean)
-  std::map<dh_label_t,int64_t>    fl_pitstamp;      // survivor global label -> true pit global cell (stitch-style stamp)
 
   RankCtx(const rd::Array2D<float>& full_, const std::vector<int>& bounds_, int W_, int H_, int ntiles_,
-          float ocean_level_, int halo_cap_, int rank)
+          float ocean_level_, int rank)
     : full(full_), bounds(bounds_), W(W_), H(H_), ntiles(ntiles_), ocean_level(ocean_level_),
-      halo_cap(halo_cap_), r(rank), x0(bounds_[rank]), x1(bounds_[rank+1]), w(bounds_[rank+1]-bounds_[rank]) {}
+      r(rank), x0(bounds_[rank]), x1(bounds_[rank+1]), w(bounds_[rank+1]-bounds_[rank]) {}
 
-  int tile_of(int x) const { int t=0; while(t+1<(int)bounds.size() && x>=bounds[t+1]) t++; return t; }
   float elev(int gx,int y) const {
     if(gx>=x0 && gx<x1) return dem(gx-x0,y);
     if(gx==x0-1)        return haloL.elev[y];
@@ -239,31 +190,13 @@ struct RankCtx {
     if(gx==x0-1)        return haloL.ocean[y];
     return haloR.ocean[y];
   }
-  // Lowest strictly-downhill in-window neighbour (own cols + halos); <= so the higher-index tie wins
-  // (not always serial's choice: see StitchState::drain in dephier_stitch.cpp). to_ocean set if any neighbour is ocean.
-  bool drain_local(int gx,int y,int &lx,int &ly,bool &to_ocean) const {
-    const float focal = elev(gx,y);
-    float best = std::numeric_limits<float>::infinity(); bool found=false; to_ocean=false;
-    for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
-      if(!dx && !dy) continue;
-      const int nx=gx+dx, ny=y+dy;
-      if(nx<0||nx>=W||ny<0||ny>=H) continue;
-      if(is_ocean(nx,ny)){ to_ocean=true; continue; }
-      const float e = elev(nx,ny);
-      if(e >= focal) continue;
-      if(e <= best){ best=e; lx=nx; ly=ny; found=true; }
-    }
-    return found;
-  }
 };
 
-// Stage 1: extract this rank's own columns, label ocean, exchange 1-column seam-edge halos, and
-// pre-label seam cells that drain across (but not to ocean) as BOUNDARY so they seed as provisional
-// exterior in the flood (never spurious pits). Fills ctx.dem/label/haloL/haloR/nboundary.
+// Stage 1: extract this rank's own columns and exchange 1-column seam-edge halos.
+// Fills ctx.dem/haloL/haloR.
 static void setup_tile(RankCtx &ctx){
   const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, w=ctx.w, H=ctx.H, ntiles=ctx.ntiles;
   ctx.dem   = extract_cols(ctx.full, x0, x1);              // this rank's own columns only
-  ctx.label = ocean_labels(ctx.dem, ctx.ocean_level);
   // Build this rank's edge strips and exchange with seam neighbours (non-blocking send into the
   // neighbour's inbox, then blocking recv -- no deadlock).
   const auto strip_of = [&](int lc){
@@ -275,285 +208,75 @@ static void setup_tile(RankCtx &ctx){
   if(r-1>=0)     c::CommSend(strip_of(0),   r-1, TAG_R2L);  // my left  edge -> r-1's right halo
   if(r-1>=0)     c::CommRecv(ctx.haloL, r-1, TAG_L2R);      // column x0-1
   if(r+1<ntiles) c::CommRecv(ctx.haloR, r+1, TAG_R2L);      // column x1
-
-  ctx.seam_cols.clear();
-  if(r>0)        ctx.seam_cols.push_back(x0);
-  if(r<ntiles-1) ctx.seam_cols.push_back(x1-1);
-  ctx.nboundary = 0;
-  for(int gc : ctx.seam_cols)
-    for(int y=0;y<H;y++){
-      const int lc = gc - x0;
-      if(ctx.label(lc,y)!=NO_DEP) continue;
-      int lx,ly; bool to_ocean;
-      if(ctx.drain_local(gc,y,lx,ly,to_ocean) && !to_ocean && ctx.tile_of(lx)!=r){ ctx.label(lc,y)=BOUNDARY; ctx.nboundary++; }
-    }
 }
 
-// Stage 2: flood this tile (Phase A/B/C on its own columns). Fills ctx.fd/deps/outlets.
-static void flood_tile(RankCtx &ctx){
-  ctx.fd = rd::Array2D<int8_t>(ctx.dem.width(), ctx.dem.height(), rd::NO_FLOW);
-  dh::FloodAndAssignDepressions<float,rd::Topology::D8>(ctx.dem, ctx.label, ctx.fd, ctx.deps, ctx.outlets, /*permit_without_baselevel_seed=*/true);
-}
+// Stage 2: give every own cell to its leaf depression (dh_drainage.hpp, which says what crosses the seams and why it is
+// enough). Between neighbours, three single columns; to rank 0 and back, records of the cells and flats beside the seams.
+// Fills ctx.label, ctx.leaves, and ctx.fd for the cells that have a lower neighbour; flats follow in fix_flowdirs.
+static void drain_tile(RankCtx &ctx){
+  const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, w=ctx.w, H=ctx.H, ntiles=ctx.ntiles;
+  FlatComm seams{r, ntiles, r>0, r<ntiles-1, TAG_COL_L, TAG_COL_R, 0, 0};
+  TileDrainage t(x0, x1, ctx.W, H, [&](int x,int y){ return ctx.elev(x,y); }, [&](int x,int y){ return ctx.is_ocean(x,y); });
 
-// Stage 3: namespace remap (eng-doc component 6): gather per-tile depression counts to rank 0,
-// prefix-sum into global offsets, scatter each rank its offset. This is the shim analogue of
-// MPI_Allgather(count) + prefix sum -- O(ntiles) tiny messages, no per-cell data. Sets ctx.myoffset;
-// rank 0 also writes n_global_r0 (1 + total depressions across tiles).
-static void remap_namespace(RankCtx &ctx, dh_label_t &n_global_r0){
-  const int r=ctx.r, ntiles=ctx.ntiles;
-  const int mycount = (int)ctx.deps.size() - 1;
-  ctx.myoffset = 1;
+  { std::vector<float> l, rt; seams.exch(l, rt, t.lowest_at(x0), t.lowest_at(x1-1));
+    if(seams.hasL) t.take_lowest(x0-1, l);
+    if(seams.hasR) t.take_lowest(x1,  rt); }
+  t.find_flats();
+
+  std::vector<dh::flat_c_idx> l, right;
+  seams.exch(l, right, t.flats_at(x0), t.flats_at(x1-1));
+  std::vector<CutFlats> cut(1, t.cut_flats(right));
   if(r==0){
-    std::vector<int> counts(ntiles); counts[0]=mycount;
-    for(int t=1;t<ntiles;t++) c::CommRecv(counts[t], t, TAG_COUNT);
-    dh_label_t off = 1;
-    for(int t=0;t<ntiles;t++){                                  // prefix sum in tile order
-      const dh_label_t this_off = off; off += counts[t];
-      if(t==0) ctx.myoffset = this_off; else c::CommSend(this_off, t, TAG_OFFSET);
-    }
-    n_global_r0 = off;                                          // 1 + total depressions across tiles
-  } else {
-    c::CommSend(mycount, 0, TAG_COUNT);
-    c::CommRecv(ctx.myoffset, 0, TAG_OFFSET);
+    cut.resize(ntiles);
+    for(int k=1;k<ntiles;k++) c::CommRecv(cut[k], k, TAG_CUT_FLATS);
+    JoinFlats(cut);
+    for(int k=1;k<ntiles;k++) c::CommSend(cut[k], k, TAG_CUT_FLATS);
+  } else { c::CommSend(cut[0], 0, TAG_CUT_FLATS); c::CommRecv(cut[0], 0, TAG_CUT_FLATS); }
+  t.take_winners(cut[0].flat, cut[0].winner);
+  t.find_places();
+
+  { std::vector<FlatPlace> pl, pr; seams.exch(pl, pr, t.places_at(x0), t.places_at(x1-1));
+    if(seams.hasL) t.take_places(x0-1, pl);
+    if(seams.hasR) t.take_places(x1,   pr); }
+  t.choose();
+
+  // Number the pits over all tiles: counts to rank 0, offsets back
+  dh_label_t offset = 1;
+  if(r==0){
+    dh_label_t next = 1 + t.pits.size();
+    for(int k=1;k<ntiles;k++){ dh_label_t n; c::CommRecv(n, k, TAG_COUNT); c::CommSend(next, k, TAG_OFFSET); next += n; }
+  } else { c::CommSend((dh_label_t)t.pits.size(), 0, TAG_COUNT); c::CommRecv(offset, 0, TAG_OFFSET); }
+
+  std::vector<TileEnds> ends(1, t.ends(offset));
+  std::vector<dh_label_t> answers;
+  const auto asks = ends[0].asks;
+  if(r==0){
+    ends.resize(ntiles);
+    for(int k=1;k<ntiles;k++) c::CommRecv(ends[k], k, TAG_ENDS);
+    auto all = JoinDrainage(ends);
+    for(int k=1;k<ntiles;k++) c::CommSend(all[k], k, TAG_ANSWERS);
+    answers = std::move(all[0]);
+  } else { c::CommSend(ends[0], 0, TAG_ENDS); c::CommRecv(answers, 0, TAG_ANSWERS); }
+  t.finish(asks, answers);
+
+  ctx.label = rd::Array2D<dh_label_t>(w,H);
+  ctx.fd    = rd::Array2D<int8_t>(w,H,rd::NO_FLOW);
+  for(int y=0;y<H;y++) for(int x=0;x<w;x++){ ctx.label(x,y)=t.label_of(x0+x,y); ctx.fd(x,y)=t.direction_of(x0+x,y); }
+  for(const auto pit : t.pits){
+    auto &d = ctx.leaves.emplace_back();
+    d.pit_cell  = pit;
+    d.pit_elev  = ctx.elev(pit%ctx.W, pit/ctx.W);
+    d.dep_label = offset++;
   }
 }
 
-// Stage 4: map this rank's local labels into the global namespace (its own slice; no gather).
-static void build_global_labels(RankCtx &ctx){
-  const int w=ctx.w, H=ctx.H;
-  ctx.glab = rd::Array2D<dh_label_t>(w, H);
-  for(int y=0;y<H;y++) for(int x=0;x<w;x++) ctx.glab(x,y) = gmap(ctx.label(x,y), ctx.myoffset);
-}
-
-// Stage 5: distributed conduit resolution (eng-doc section 2, v1 gather-and-resolve). Resolve every
-// BOUNDARY cell to the real depression/ocean it drains into and overlay the result onto ctx.glab_pc.
-static void resolve_conduits(RankCtx &ctx){
-  const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, H=ctx.H, ntiles=ctx.ntiles;
-  // PHASE 1 (LOCAL): walk each BOUNDARY cell along this tile's own fd to a local terminal
-  // (a global label) or, at a NO_FLOW seam seed, hand off across the seam (drain_local uses
-  // the halo). Emits one O(boundary) LWRec per BOUNDARY cell. Also publish this tile's
-  // edge-column global labels so rank 0 can read an EXIT target's label. Nothing but these
-  // O(boundary) records leaves the rank.
-  std::vector<LWRec>  mylw;
-  std::vector<CellLab> myedge;
-  const auto localwalk = [&](int gx,int gy)->LWRec{
-    int cx=gx, cy=gy;
-    for(unsigned guard=0; guard<=ctx.label.size(); guard++){
-      const dh_label_t ll = ctx.label(cx-x0,cy);
-      if(ll!=BOUNDARY) return { gx,gy, 1, gmap(ll,ctx.myoffset), 0,0 };   // local terminal
-      const int8_t f = ctx.fd(cx-x0,cy);
-      if(f!=rd::NO_FLOW){ cx+=rd::d8x[f]; cy+=rd::d8y[f]; }           // stays in this tile
-      else { int nx,ny; bool toO;                                    // seam seed: cross the strip
-        if(!ctx.drain_local(cx,cy,nx,ny,toO) || toO) return { gx,gy, 1, OCEAN, 0,0 };
-        return { gx,gy, 0, 0, nx,ny }; }                             // EXIT to neighbour cell
-    }
-    return { gx,gy, 1, OCEAN, 0,0 };
-  };
-  for(int y=0;y<H;y++)                                               // ALL BOUNDARY cells: the label
-    for(int gx=x0;gx<x1;gx++)                                        // spreads inward through FloodAndAssignDepressions,
-      if(ctx.label(gx-x0,y)==BOUNDARY) mylw.push_back(localwalk(gx,y));  // not just the seeded seam cells
-  for(int gc : ctx.seam_cols)                                       // edge-column labels (EXIT targets
-    for(int y=0;y<H;y++) myedge.push_back({ gc, y, ctx.glab(gc-x0,y) }); // land on a neighbour's edge column)
-
-  // PHASE 2 (rank 0): gather the O(boundary) records, chase each BOUNDARY cell to its
-  // terminal, scatter the resolved labels back to their owning rank.
-  std::vector<CellLab> myresolved;
-  if(r==0){
-    std::map<std::pair<int,int>,LWRec>     lwmap;
-    std::map<std::pair<int,int>,dh_label_t> edgemap;
-    const auto absorb = [&](const std::vector<LWRec> &lw, const std::vector<CellLab> &ed){
-      for(const auto &q : lw) lwmap[{q.gx,q.gy}] = q;
-      for(const auto &e : ed) edgemap[{e.gx,e.gy}] = e.label;
-    };
-    absorb(mylw, myedge);
-    for(int t=1;t<ntiles;t++){
-      std::vector<LWRec> lw; std::vector<CellLab> ed;
-      c::CommRecv(lw, t, TAG_LW); c::CommRecv(ed, t, TAG_EDGE);
-      absorb(lw, ed);
-    }
-    const auto chase = [&](int gx,int gy)->dh_label_t{
-      int cx=gx, cy=gy;
-      for(unsigned guard=0; guard<=lwmap.size()+1; guard++){
-        const LWRec &q = lwmap.at({cx,cy});
-        if(q.terminal) return q.label;
-        const auto it = edgemap.find({q.ex,q.ey});                  // EXIT target's global label
-        const dh_label_t nl = (it==edgemap.end()) ? OCEAN : it->second;
-        if(nl!=BOUNDARY) return nl;                                 // terminal across the seam
-        cx=q.ex; cy=q.ey;                                           // else chain on its LWRec
-      }
-      return OCEAN;
-    };
-    std::vector<std::vector<CellLab>> out(ntiles);                  // resolved labels per owning rank
-    for(const auto &kv : lwmap){
-      const int gx=kv.first.first, gy=kv.first.second;
-      out[ctx.tile_of(gx)].push_back({ gx, gy, chase(gx,gy) });
-    }
-    for(int t=1;t<ntiles;t++) c::CommSend(out[t], t, TAG_RESOLVED);
-    myresolved = std::move(out[0]);
-  } else {
-    c::CommSend(mylw,   0, TAG_LW);
-    c::CommSend(myedge, 0, TAG_EDGE);
-    c::CommRecv(myresolved, 0, TAG_RESOLVED);
-  }
-
-  // Overlay the resolved BOUNDARY labels onto this rank's global-label slice.
-  ctx.glab_pc = ctx.glab;
-  for(const auto &c2 : myresolved) ctx.glab_pc(c2.gx-x0, c2.gy) = c2.label;
-}
-
-// Stage 6: FLAT-LABEL RECONCILIATION (ENH-8; called only under DH_FLAT_PARTITION_REPLAY).
-// The per-tile flood labels a seam-straddling flat's cells inconsistently across the seam; reconcile
-// glab_pc to serial's EXACT partition (the pit-index flood replay) so the outlet scan + ConstructHierarchyAndVolumes build
-// serial's tree, not just a volume-correct one. Fully per-rank: each rank replays the partition over an
-// ADAPTIVE halo it fetches from neighbours by a chained (systolic) column exchange -- a band advances one
-// tile per round, so a halo wider than one tile is relayed THROUGH the intervening ranks. Grow until the
-// OWNED pit-labels are stable for TWO consecutive rounds (one is a coincidence on a wide flat) OR the halo
-// cap. Then map each owned cell to serial's partition using the stitch's proven canonicalisation (survivor
-// = min global leaf label among leaves whose pit lies in the basin + a true-pit stamp) and reduce the
-// O(#deps) survivor map to rank 0. No rank reads a foreign tile interior -> footprint O(N/P)+O(cap*bnd).
-// Consumes n_global_r0 (rank 0); writes ctx.glab_pc + ctx.fl_relabel/fl_ndense/fl_pitstamp.
-static void reconcile_flats(RankCtx &ctx, dh_label_t n_global_r0){
-  // Local bindings so the algorithm body reads exactly as it did inside rank_main.
-  const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, w=ctx.w, H=ctx.H, W=ctx.W, ntiles=ctx.ntiles;
-  const float ocean_level=ctx.ocean_level; const int halo_cap=ctx.halo_cap;
-  auto& dem=ctx.dem; auto& glab_pc=ctx.glab_pc; auto& deps=ctx.deps;
-  const dh_label_t myoffset=ctx.myoffset;
-  auto& fl_relabel=ctx.fl_relabel; auto& fl_ndense=ctx.fl_ndense; auto& fl_pitstamp=ctx.fl_pitstamp;
-  const auto tile_of=[&](int x){ return ctx.tile_of(x); };
-      const int cap = std::min(halo_cap, W);          // cap columns per side; default (INT_MAX)->W = adaptive/unbounded
-      rd::Array2D<dh_label_t> gc_owned(w,H,OCEAN);   // survivor label per owned cell
-
-      // Per-column store keyed by GLOBAL column: owned columns seeded; halo columns appended as relays arrive.
-      std::map<int,std::vector<float>>      colE;      // elevation
-      std::map<int,std::vector<uint8_t>>    colO;      // ocean flag
-      std::map<int,std::vector<dh_label_t>> colG;      // pre-reconciliation glab_pc
-      for(int gx=x0;gx<x1;gx++){ std::vector<float> e(H); std::vector<uint8_t> o(H); std::vector<dh_label_t> g(H);
-        const int lx=gx-x0; for(int y=0;y<H;y++){ e[y]=dem(lx,y); o[y]=(dem.isNoData(lx,y)||dem(lx,y)==ocean_level); g[y]=glab_pc(lx,y); }
-        colE[gx]=std::move(e); colO[gx]=std::move(o); colG[gx]=std::move(g); }
-
-      const auto pack=[&](int g0,int g1)->Band{ Band b; b.g0=g0; b.n=g1-g0; b.e.resize((size_t)b.n*H); b.o.resize((size_t)b.n*H); b.g.resize((size_t)b.n*H);
-        for(int gx=g0;gx<g1;gx++){ const auto&e=colE.at(gx); const auto&o=colO.at(gx); const auto&g=colG.at(gx);
-          for(int y=0;y<H;y++){ const size_t i=(size_t)(gx-g0)*H+y; b.e[i]=e[y]; b.o[i]=o[y]; b.g[i]=g[y]; } } return b; };
-      const auto absorb=[&](const Band&b){ for(int c2=0;c2<b.n;c2++){ const int gx=b.g0+c2;
-          if(gx<x0-cap || gx>=x1+cap || gx<0 || gx>=W || colE.count(gx)) continue;   // cap + grid bounds; skip dups
-          std::vector<float> e(H); std::vector<uint8_t> o(H); std::vector<dh_label_t> g(H);
-          for(int y=0;y<H;y++){ e[y]=b.e[(size_t)c2*H+y]; o[y]=b.o[(size_t)c2*H+y]; g[y]=b.g[(size_t)c2*H+y]; }
-          colE[gx]=std::move(e); colO[gx]=std::move(o); colG[gx]=std::move(g); } };
-
-      // Windowed replay over the columns currently held ([Lw,Rw)). Label = basin PIT's GLOBAL cell
-      // index (namespace-free, consistent across tiles). Dense result over the window.
-      const auto replay=[&](int Lw,int Rw){
-        return ReplayFloodLabels(Lw, Rw, W, H, [&](int gx,int y){ return colE.at(gx)[y]; },
-                                               [&](int gx,int y){ return colO.at(gx)[y]!=0; });
-      };
-
-      // Chained (systolic) halo growth + 2-stable convergence. fwdR = band relayed to r+1 (grows its LEFT
-      // halo); fwdL = band relayed to r-1 (grows its RIGHT halo). Init = my owned columns. All ranks loop in
-      // lockstep (a converged rank keeps relaying for others) until the OR-reduce says no rank wants more.
-      Band fwdR=pack(x0,x1), fwdL=pack(x0,x1);
-      std::vector<replay_pit_t> finalPv; int finalLw=x0; std::vector<replay_pit_t> prevOwned; int stable=0;
-      FlatComm hc{r, ntiles, r>0, r<ntiles-1, TAG_HALO_L, TAG_HALO_R, TAG_HALO_CHG, TAG_HALO_CONT};
-      for(int round=0; ; round++){
-        const int Lw=colE.begin()->first, Rw=colE.rbegin()->first+1;
-        finalPv=replay(Lw,Rw); finalLw=Lw;
-        std::vector<replay_pit_t> ow((size_t)w*H);
-        for(int y=0;y<H;y++) for(int gx=x0;gx<x1;gx++) ow[(size_t)(gx-x0)*H+y]=finalPv[(size_t)(gx-Lw)*H+y];
-        stable = (round>0 && ow==prevOwned) ? stable+1 : 0;
-        prevOwned=std::move(ow);
-        const bool atLeft  = (Lw==0) || (x0-Lw>=cap);
-        const bool atRight = (Rw==W) || (Rw-x1>=cap);
-        const bool want = (stable<2) && !(atLeft&&atRight);
-        if(!hc.any(want)) break;                       // stop only when NO rank wants more (all 2-stable or capped)
-        if(r+1<ntiles) c::CommSend(fwdR, r+1, TAG_HALO_L);   // relay -> r+1 grows its LEFT halo
-        if(r-1>=0)     c::CommSend(fwdL, r-1, TAG_HALO_R);   // relay -> r-1 grows its RIGHT halo
-        Band inL,inR;
-        if(r-1>=0)     { c::CommRecv(inL, r-1, TAG_HALO_L); absorb(inL); fwdR=std::move(inL); }  // from left; forward it further right next round
-        if(r+1<ntiles) { c::CommRecv(inR, r+1, TAG_HALO_R); absorb(inR); fwdL=std::move(inR); }  // from right; forward further left
-      }
-
-      if(std::getenv("DH_HALO_DIAG")){                 // footprint/exercise diagnostic (gated)
-        const int Lw=colE.begin()->first, Rwd=colE.rbegin()->first+1;
-        // Build the whole line then write it once: ranks share stdout, and a single write interleaves
-        // far less than a chain of <<. On stdout (not stderr) so `2>/dev/null` drops richdem progress bars.
-        std::ostringstream os;
-        os<<"HALO-DIAG rank="<<r<<" owned=["<<x0<<","<<x1<<") halo=["<<Lw<<","<<Rwd<<")"
-          <<" left_tiles="<<(tile_of(std::max(0,Lw))!=r?(r-tile_of(std::max(0,Lw))):0)
-          <<" right_tiles="<<(Rwd>x1?(tile_of(Rwd-1)-r):0)
-          <<" owned_cols="<<(x1-x0)<<" held_cols="<<(int)colE.size()<<" W="<<W<<"\n";
-        std::cout<<os.str()<<std::flush;
-      }
-      // ---- Stitch-style canonicalisation (dephier_stitch.cpp DH_FLAT_PARTITION_REPLAY, proven 107/107) ----
-      // A replay basin is identified by rb = its PIT's GLOBAL cell index (pit-index labelling). Its SURVIVOR is
-      // the MIN global leaf label among leaves whose pit lies in it; every cell of the basin takes that label,
-      // and the survivor leaf is stamped with the true pit (rb). This is exactly rb2leaf + the pit-stamp the
-      // stitch uses -- more robust than v1's `glab(pit)` on tilings where the tile-local pit != the global pit.
-      // STEP A: each rank emits (rb at its OWN leaves' pits, that leaf's global label). rb of a leaf pit is an
-      // owned cell -> read from finalPv. A leaf whose pit drains to sea (REPLAY_OCEAN) is dropped (not emitted).
-      RbLeaf myrl;
-      for(dh_label_t k=1;k<deps.size();k++){
-        if(deps[k].pit_cell==dh::NO_VALUE) continue;
-        int plx,ply; dem.iToxy(deps[k].pit_cell, plx, ply); const int pgx=x0+plx;
-        if(pgx<finalLw || pgx>=colE.rbegin()->first+1) continue;                   // pit outside window (cap): skip
-        const auto rbv = finalPv[(size_t)(pgx-finalLw)*H+ply];
-        if(rbv==REPLAY_OCEAN) continue;
-        myrl.rb.push_back(rbv); myrl.leaf.push_back(gmap(k,myoffset));
-      }
-      // STEP B: rank 0 gathers, picks survivor = min leaf per rb + its true-pit stamp, broadcasts the surv map.
-      RbLeaf surv;                                                                  // rb[] -> leaf[] (survivor per basin)
-      if(r==0){
-        std::map<int64_t,dh_label_t> best;
-        const auto take=[&](const RbLeaf&v){ for(size_t i=0;i<v.rb.size();i++){ auto it=best.find(v.rb[i]);
-          if(it==best.end()||v.leaf[i]<it->second) best[v.rb[i]]=v.leaf[i]; } };
-        take(myrl);
-        for(int t=1;t<ntiles;t++){ RbLeaf v; c::CommRecv(v,t,TAG_REP); take(v); }
-        for(const auto&pr:best){ surv.rb.push_back(pr.first); surv.leaf.push_back(pr.second);
-                                 fl_pitstamp[pr.second]=pr.first; }                 // survivor leaf -> its true pit cell
-        for(int t=1;t<ntiles;t++) c::CommSend(surv, t, TAG_REP);
-      } else { c::CommSend(myrl, 0, TAG_REP); c::CommRecv(surv, 0, TAG_REP); }
-      std::map<int64_t,dh_label_t> survmap; for(size_t i=0;i<surv.rb.size();i++) survmap[surv.rb[i]]=surv.leaf[i];
-
-      // STEP C: Gc(cell) = survivor of its replay basin (rb); sea-drain -> OCEAN; a basin with no leaf (cap
-      // fallback) keeps the cell's own label so nothing is lost. Collect the distinct USED labels for compaction.
-      std::set<dh_label_t> used_local;
-      for(int y=0;y<H;y++) for(int lx=0;lx<w;lx++){
-        const int gx=x0+lx;
-        if(colO.at(gx)[y]){ gc_owned(lx,y)=OCEAN; continue; }
-        const auto Pl=finalPv[(size_t)(gx-finalLw)*H+y];
-        dh_label_t s;
-        if(Pl==REPLAY_OCEAN) s=OCEAN;
-        else { auto it=survmap.find(Pl); s = (it!=survmap.end()) ? it->second : glab_pc(lx,y); }
-        gc_owned(lx,y)=s;
-        if(s!=OCEAN) used_local.insert(s);
-      }
-      // STEP D: OR the used-label sets to rank 0; dense-renumber survivors; broadcast the densify map.
-      std::vector<dh_label_t> usedvec(used_local.begin(),used_local.end());
-      std::vector<dh_label_t> fl_full;                                              // old label -> dense survivor id (or NO_VALUE)
-      if(r==0){
-        std::vector<char> used(n_global_r0,0); used[0]=1;
-        const auto take=[&](const std::vector<dh_label_t>&v){ for(dh_label_t L:v) if(L<n_global_r0) used[L]=1; };
-        take(usedvec);
-        for(int t=1;t<ntiles;t++){ std::vector<dh_label_t> v; c::CommRecv(v,t,TAG_FLREL); take(v); }
-        std::vector<dh_label_t> dense(n_global_r0, dh::NO_VALUE); dh_label_t nd=0;
-        for(dh_label_t L=0;L<n_global_r0;L++) if(used[L]) dense[L]=nd++;
-        fl_ndense=nd;
-        fl_full.assign(n_global_r0, dh::NO_VALUE); for(dh_label_t L=0;L<n_global_r0;L++) if(used[L]) fl_full[L]=dense[L];
-        fl_relabel = fl_full;                                                       // place() keeps used leaves (NO_VALUE dropped)
-        for(int t=1;t<ntiles;t++) c::CommSend(fl_full, t, TAG_FLREL);
-      } else { c::CommSend(usedvec, 0, TAG_FLREL); c::CommRecv(fl_full, 0, TAG_FLREL); }
-      // STEP E: densify owned glab_pc into the survivor namespace.
-      for(int y=0;y<H;y++) for(int lx=0;lx<w;lx++){
-        const dh_label_t s=gc_owned(lx,y);
-        glab_pc(lx,y) = (s==OCEAN) ? OCEAN : fl_full[s];
-      }
-}
-
-// Stage 7: distributed outlet set (eng-doc component 4). Build this tile's intra-tile outlet DB and
+// Stage 3: distributed outlet set (eng-doc component 4). Build this tile's intra-tile outlet DB and
 // its RIGHT-seam edge DB (via the shared dh_outlets scan), then gather to rank 0 and merge all intra
 // then all edge in rank order (matching the stitch's outlet order) into outlet_db_dist.
 static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist){
   const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, W=ctx.W, H=ctx.H, ntiles=ctx.ntiles;
-  auto& dem=ctx.dem; auto& glab_pc=ctx.glab_pc; const auto& bounds=ctx.bounds;
-    c::CommBarrier();                                            // separate the conduit gather from this one
+  auto& dem=ctx.dem; auto& own_label=ctx.label; const auto& bounds=ctx.bounds;
+    c::CommBarrier();
     // Where a cell's water runs on to, over own columns; the halos supply the neighbours across a seam.
     const auto onward_own = [&](int x,int y){ return OnwardElev(x,y,W,H, [&](int a,int b){ return ctx.elev(a,b); },
                                                                      [&](int a,int b){ return ctx.is_ocean(a,b); }); };
@@ -561,7 +284,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
     // THIS tile (own columns only). Accessors take GLOBAL (x,y) and map to this tile's local arrays.
     OutletDB<int64_t> myintra;
     {
-      const auto label  = [&](int x,int y){ return glab_pc(x-x0,y); };
+      const auto label  = [&](int x,int y){ return own_label(x-x0,y); };
       const auto elev   = [&](int x,int y){ return dem(x-x0,y); };
       const auto cidx   = [&](int x,int y){ return (int64_t)y*W+x; };
       const auto nodata = [&](int x,int y){ return dem.isNoData(x-x0,y); };
@@ -572,7 +295,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
     // match for its RIGHT seam using the neighbour's LEFT-edge strip. O(H) per seam.
     if(r>0){
       ResStrip s; s.label.resize(H); s.elev.resize(H); s.nodata.resize(H); s.onward.resize(H);
-      for(int y=0;y<H;y++){ s.label[y]=glab_pc(0,y); s.elev[y]=dem(0,y); s.nodata[y]=dem.isNoData(0,y); s.onward[y]=onward_own(x0,y); }
+      for(int y=0;y<H;y++){ s.label[y]=own_label(0,y); s.elev[y]=dem(0,y); s.nodata[y]=dem.isNoData(0,y); s.onward[y]=onward_own(x0,y); }
       c::CommSend(s, r-1, TAG_RES_LEFT);
     }
     OutletDB<int64_t> myedgedb;
@@ -581,7 +304,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
       const int cA=x1-1, cB=bounds[r+1];                        // own right edge / neighbour left edge (x1)
       // Side A = my own right-edge column (local arrays); side B = the neighbour's exchanged LEFT-edge strip.
       OutletScanSeam(myedgedb, H,
-        [&](int y){return glab_pc(cA-x0,y);},[&](int y){return dem(cA-x0,y);},[&](int y){return (int64_t)y*W+cA;},[&](int y){return dem.isNoData(cA-x0,y);},[&](int y){return onward_own(cA,y);},
+        [&](int y){return own_label(cA-x0,y);},[&](int y){return dem(cA-x0,y);},[&](int y){return (int64_t)y*W+cA;},[&](int y){return dem.isNoData(cA-x0,y);},[&](int y){return onward_own(cA,y);},
         [&](int y){return nbr.label[y];},    [&](int y){return nbr.elev[y];}, [&](int y){return (int64_t)y*W+cB;},[&](int y){return (bool)nbr.nodata[y];},[&](int y){return nbr.onward[y];});
     }
     // Gather per-rank DBs to rank 0; merge all intra (rank order), then all edge (rank order),
@@ -607,47 +330,20 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
     }
 }
 
-// Stage 8: gather depression records to rank 0 (eng-doc component 7) and assemble the leaf hierarchy.
-// Each rank ships its leaf depressions with dep_label/pit_cell remapped to global; rank 0 places them
-// into Gdist (under flat_replay, remapped to dense survivor ids with emptied leaves dropped and the
-// survivor stamped with the basin's true pit).
-static void gather_and_assemble(RankCtx &ctx, bool flat_replay, dh_label_t n_global_r0,
-                                dh::DepressionHierarchy<float> &Gdist){
-  const int r=ctx.r, x0=ctx.x0, W=ctx.W, ntiles=ctx.ntiles;
-  auto& dem=ctx.dem; auto& deps=ctx.deps; const dh_label_t myoffset=ctx.myoffset;
-  const auto& full=ctx.full;
-  auto& fl_relabel=ctx.fl_relabel; auto& fl_ndense=ctx.fl_ndense; auto& fl_pitstamp=ctx.fl_pitstamp;
-    std::vector<dh::Depression<float>> myrecs;
-    for(dh_label_t k=1;k<deps.size();k++){
-      auto d = deps[k];
-      d.dep_label = gmap(k, myoffset);
-      if(d.pit_cell != dh::NO_VALUE){
-        int lx,ly; dem.iToxy(d.pit_cell, lx, ly);
-        d.pit_cell = (dh::flat_c_idx)ly*W + (x0+lx);              // tile-local -> global row-major index
-      }
-      myrecs.push_back(d);
-    }
-    if(r==0){
-      Gdist = dh::DepressionHierarchy<float>(flat_replay ? fl_ndense : n_global_r0);
-      Gdist[0] = deps[0]; Gdist[0].dep_label = 0;                 // the shared ocean node
-      // Under flat_replay, remap each leaf's label to its dense survivor id and DROP emptied leaves (a
-      // straddling basin's non-surviving half); the survivor record (pit_cell == the basin's true pit) is kept.
-      const auto place=[&](const std::vector<dh::Depression<float>> &v){ for(const auto &d:v){
-        dh_label_t nl = flat_replay ? fl_relabel[d.dep_label] : d.dep_label;
-        if(nl==dh::NO_VALUE) continue;                            // emptied leaf: dropped
-        auto dd=d; dd.dep_label=nl;
-        if(flat_replay){ auto it=fl_pitstamp.find(d.dep_label);   // stamp survivor with the basin's TRUE pit
-          if(it!=fl_pitstamp.end()){ const int64_t rb=it->second; int px,py; full.iToxy(rb,px,py);
-            dd.pit_cell=(dh::flat_c_idx)rb; dd.pit_elev=full(px,py); } }
-        Gdist[nl]=dd; } };
-      place(myrecs);
-      for(int t=1;t<ntiles;t++){ std::vector<dh::Depression<float>> v; c::CommRecv(v,t,TAG_DEPREC); place(v); }
-    } else {
-      c::CommSend(myrecs, 0, TAG_DEPREC);
-    }
+// Stage 4: gather the leaf depressions to rank 0 (eng-doc component 7), which places them by their labels.
+static void gather_leaves(RankCtx &ctx, dh::DepressionHierarchy<float> &Gdist){
+  if(ctx.r!=0){ c::CommSend(ctx.leaves, 0, TAG_DEPREC); return; }
+  Gdist.emplace_back();                                         // the ocean, as in FloodAndAssignDepressions
+  Gdist[0].pit_elev  = -std::numeric_limits<float>::infinity();
+  Gdist[0].dep_label = OCEAN;
+  Gdist.insert(Gdist.end(), ctx.leaves.begin(), ctx.leaves.end());
+  for(int t=1;t<ctx.ntiles;t++){                                // labels run on from tile to tile
+    std::vector<dh::Depression<float>> v; c::CommRecv(v, t, TAG_DEPREC);
+    Gdist.insert(Gdist.end(), v.begin(), v.end());
+  }
 }
 
-// Stage 9: Phase C (rank 0, grid-free assembly) + distributed Phase D (marginal volumes). Rank 0
+// Stage 5: Phase C (rank 0, grid-free assembly) + distributed Phase D (marginal volumes). Rank 0
 // assembles the hierarchy from the gathered records + distributed outlet set, then broadcasts the
 // light tree (out_elev + parent per node). Each rank computes the marginal (cell_count,
 // total_elevation) contribution of ITS OWN cells -- the exact per-cell walk-up of
@@ -657,7 +353,7 @@ static void gather_and_assemble(RankCtx &ctx, bool flat_replay, dh_label_t n_glo
 static void construct_hierarchy_and_volumes(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist,
                                             dh::DepressionHierarchy<float> &Gdist){
   const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, H=ctx.H, ntiles=ctx.ntiles;
-  auto& dem=ctx.dem; auto& glab_pc=ctx.glab_pc;
+  auto& dem=ctx.dem; auto& own_label=ctx.label;
     c::CommBarrier();
     std::vector<float>      tree_out_elev;
     std::vector<dh_label_t> tree_parent;
@@ -681,7 +377,7 @@ static void construct_hierarchy_and_volumes(RankCtx &ctx, std::map<OutKey,OutVal
     for(int y=0;y<H;y++) for(int gx=x0;gx<x1;gx++){             // this rank's own cells only
       if(dem.isNoData(gx-x0,y)) continue;
       const float me = dem(gx-x0,y);
-      dh_label_t cl = glab_pc(gx-x0,y);
+      dh_label_t cl = own_label(gx-x0,y);
       while(cl!=OCEAN && me > tree_out_elev[cl]) cl = tree_parent[cl];   // walk up to the depression it belongs to
       if(cl==OCEAN) continue;
       dcount[cl]++; delev[cl]+=me;
@@ -699,78 +395,23 @@ static void construct_hierarchy_and_volumes(RankCtx &ctx, std::map<OutKey,OutVal
     }
 }
 
-// Stage 10: per-cell flowdir seam fix-up (eng-doc section 6, non-flat crossings) + ENH-1 flats.
-// A tile flood cannot point a cell across its own boundary, so a cell whose true drainage exits the
-// tile is left NO_FLOW (a land seam seed) or points at the wrong ocean cell. Every other cell already
-// matches serial. Restore serial's choice using ONLY the 1-column halo: a land seam seed points to
-// its lowest cross-tile neighbour at/below its pit (highest-index tie); a sea-draining cell points to
-// its highest-index adjacent ocean cell. Then resolve THIS tile's flats per-rank (bit-identical to
-// serial) via three monotone relaxations with a per-round seam exchange + convergence all-reduce.
+// Stage 6: flow directions on this tile's flats (ENH-1): three monotone relaxations with a one-column seam exchange per round
+// and an all-reduce to stop. Bit-identical to resolve_flats on the full grid.
 static void fix_flowdirs(RankCtx &ctx){
-  const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, w=ctx.w, H=ctx.H, W=ctx.W, ntiles=ctx.ntiles;
-  auto& dem=ctx.dem; auto& fd=ctx.fd; auto& label=ctx.label; auto& gfix=ctx.gfix;
-  auto& haloL=ctx.haloL; auto& haloR=ctx.haloR;
-  const auto elev     = [&](int gx,int y){ return ctx.elev(gx,y); };
-  const auto is_ocean = [&](int gx,int y){ return ctx.is_ocean(gx,y); };
-    const auto isnodata=[&](int gx,int y)->bool{
-      if(gx>=x0 && gx<x1) return dem.isNoData(gx-x0,y);
-      if(gx==x0-1)        return haloL.nodata[y];
-      return haloR.nodata[y];
-    };
-    const auto gidx=[&](int gx,int y)->int64_t{ return (int64_t)y*W+gx; };
-    const auto dir_to=[&](int dx,int dy)->int8_t{ for(int n=1;n<=8;n++) if(rd::d8x[n]==dx && rd::d8y[n]==dy) return (int8_t)n; return rd::NO_FLOW; };
-    gfix = fd;                                                   // start from the tile's flood flowdirs (ctx-aliased)
-    for(int y=0;y<H;y++) for(int lx=0;lx<w;lx++){
-      const int gx=x0+lx;
-      if(fd(lx,y)==rd::NO_FLOW && !dem.isNoData(lx,y) && label(lx,y)!=OCEAN){
-        const float fe=dem(lx,y); const int64_t fi=gidx(gx,y);
-        int bnx=0,bny=0; int64_t bi=-1; float be=std::numeric_limits<float>::infinity();
-        for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
-          if(!dx && !dy) continue;
-          const int nx=gx+dx, ny=y+dy;
-          if(nx<0||nx>=W||ny<0||ny>=H || isnodata(nx,ny)) continue;
-          if(!(nx<x0 || nx>=x1)) continue;                       // cross-seam neighbours only
-          const float e=elev(nx,ny); if(e>fe) continue;          // at or below the pit
-          const int64_t idx=gidx(nx,ny);
-          if(e<be || (e==be && idx>bi)){ be=e; bi=idx; bnx=nx; bny=ny; }
-        }
-        if(bi>=0 && (be<fe || bi>fi)) gfix(lx,y)=dir_to(bnx-gx, bny-y);
-      } else if(label(lx,y)==OCEAN && !dem.isNoData(lx,y)){       // sea-draining cell
-        int64_t bi=-1; int bnx=0,bny=0;
-        for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
-          if(!dx && !dy) continue;
-          const int nx=gx+dx, ny=y+dy;
-          if(nx<0||nx>=W||ny<0||ny>=H || !is_ocean(nx,ny)) continue;
-          const int64_t idx=gidx(nx,ny);
-          if(idx>bi){ bi=idx; bnx=nx; bny=ny; }
-        }
-        if(bi>=0 && (bnx<x0 || bnx>=x1)) gfix(lx,y)=dir_to(bnx-gx, bny-y);
-      }
-    }
-
-    // ENH-1: resolve THIS tile's flats per-rank (bit-identical to serial), holding only the tile + a
-    // 1-column halo -- three monotone relaxations with a per-round seam exchange + convergence all-reduce.
-    { FlatComm fc{r, ntiles, r>0, r<ntiles-1, TAG_FLAT_L, TAG_FLAT_R, TAG_FLAT_CHG, TAG_FLAT_CONT};
-      ResolveFlatFlowdirsRelaxedPerRank(dem, gfix, fc); }
+  FlatComm fc{ctx.r, ctx.ntiles, ctx.r>0, ctx.r<ctx.ntiles-1, TAG_FLAT_L, TAG_FLAT_R, TAG_FLAT_CHG, TAG_FLAT_CONT};
+  ResolveFlatFlowdirsRelaxedPerRank(ctx.dem, ctx.fd, fc);
 }
 
-// Stage 11: ship this rank's results into its dist[] slot (ranks write disjoint slots) and barrier.
+// Stage 7: put this rank's results into its dist[] slot (ranks write disjoint slots) and barrier.
 static void ship_for_verify(RankCtx &ctx, std::vector<Result> &dist){
-  const int r=ctx.r;
-    dist[r].label = std::move(ctx.label);                        // ranks write disjoint slots
-    dist[r].gfix  = std::move(ctx.gfix);
-    dist[r].fd    = std::move(ctx.fd);
-    dist[r].glab  = std::move(ctx.glab);
-    dist[r].glab_pc = std::move(ctx.glab_pc);
-    dist[r].nboundary = ctx.nboundary;
-    dist[r].ndep  = (int)ctx.deps.size() - 1;
-    dist[r].offset= ctx.myoffset;
-    c::CommBarrier();
+  dist[ctx.r].label = std::move(ctx.label);
+  dist[ctx.r].fd    = std::move(ctx.fd);
+  c::CommBarrier();
 }
 
 static void print_usage(const char *prog){
   std::cout <<
-    "Usage: "<<prog<<" <Input DEM> <Ocean Level> <Split Cols> [Flat Halo Cap]\n"
+    "Usage: "<<prog<<" <Input DEM> <Ocean Level> <Split Cols>\n"
     "\n"
     "Distributed DepressionHierarchy over a column-tiled DEM (one rank per tile),\n"
     "validated cell-for-cell against a full-grid serial oracle.\n"
@@ -782,34 +423,21 @@ static void print_usage(const char *prog){
     "  <Split Cols>     Comma-separated interior column indices to cut into tiles\n"
     "                   (e.g. \"2,4,6\" -> 4 tiles). Under real MPI launch with\n"
     "                   `mpirun -np <ntiles>`.\n"
-    "  [Flat Halo Cap]  Optional. Max halo columns per side for the per-tile flat\n"
-    "                   resolution. Default: unbounded = bit-identical to serial. A\n"
-    "                   finite cap bounds the footprint to O(cap*boundary) but may not\n"
-    "                   be serial-identical inside flats wider than the cap (still a\n"
-    "                   valid flow field and tree).\n"
     "\n"
-    "Modes (environment variables; set to any value to enable):\n"
-    "  DH_FLAT_PARTITION_REPLAY  Reproduce serial's EXACT flat-label partition across\n"
-    "                            seams, so the tree is bit-identical to serial (not\n"
-    "                            just volume-correct). Default off.\n"
-    "  DH_HALO_DIAG              Print each rank's flat-replay halo footprint.\n"
-    "\n"
-    "See BENCHMARKS.md (\"Choosing a mode\") for the footprint-vs-exactness trade-off among the default\n"
-    "(no replay), uncapped replay, and capped replay modes, and how to pick a halo cap.\n";
+    "The result does not depend on the splits and equals the serial build's.\n";
 }
 
 int main(int argc, char **argv){
   if(argc>=2){ const std::string a1=argv[1]; if(a1=="-h" || a1=="--help"){ print_usage(argv[0]); return 0; } }
   commt::CommStartup();                      // process lifecycle (MPI_Init; no-op for the shim). Must
                                              // precede any CommRank/Size. Matched CommShutdown at the ends.
-  if(argc!=4 && argc!=5){
+  if(argc!=4){
     print_usage(argv[0]);
     commt::CommShutdown();
     return -1;
   }
   const std::string in_name     = argv[1];
   const float       ocean_level = std::stod(argv[2]);
-  const int         halo_cap    = (argc==5) ? std::stoi(argv[4]) : std::numeric_limits<int>::max();
 
   rd::Array2D<float> full(in_name);
   const int W = full.width(), H = full.height();
@@ -847,162 +475,25 @@ int main(int argc, char **argv){
       return -1;
     }
 
-  const auto tile_of = [&](int x){ int t=0; while(t+1<(int)bounds.size() && x>=bounds[t+1]) t++; return t; };
   const auto is_ocean_full = [&](int x,int y){ return full.isNoData(x,y) || full(x,y)==ocean_level; };
+  std::vector<Result> dist(ntiles);
 
-  // ---- ORACLE: per-tile FloodAndAssignDepressions with BOUNDARY from the FULL grid (dephier_stitch's step) ----
-  // Lowest strictly-downhill land neighbour on the full grid; ties by highest cell index.
-  // Identical to the stitch's drain().
-  const auto drain_full = [&](int x,int y,int &lx,int &ly,bool &to_ocean)->bool{
-    const float focal = full(x,y);
-    float best = std::numeric_limits<float>::infinity(); bool found=false; to_ocean=false;
-    for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
-      if(!dx && !dy) continue;
-      int nx=x+dx, ny=y+dy;
-      if(!full.inGrid(nx,ny)) continue;
-      if(is_ocean_full(nx,ny)){ to_ocean=true; continue; }
-      const float e = full(nx,ny);
-      if(e >= focal) continue;
-      if(e <= best){ best=e; lx=nx; ly=ny; found=true; }
-    }
-    return found;
-  };
-
-  std::vector<Result> oracle(ntiles), dist(ntiles);
-
-  for(int t=0;t<ntiles;t++){
-    const int x0=bounds[t], x1=bounds[t+1];
-    rd::Array2D<float>     dem   = extract_cols(full, x0, x1);
-    rd::Array2D<dh_label_t> label = ocean_labels(dem, ocean_level);
-    std::vector<int> seam_cols;
-    if(t>0)        seam_cols.push_back(x0);
-    if(t<ntiles-1) seam_cols.push_back(x1-1);
-    int nb=0;
-    for(int gc : seam_cols)
-      for(int y=0;y<H;y++){
-        const int lc = gc - x0;
-        if(label(lc,y)!=NO_DEP) continue;
-        int lx,ly; bool to_ocean;
-        if(drain_full(gc,y,lx,ly,to_ocean) && !to_ocean && tile_of(lx)!=t){ label(lc,y)=BOUNDARY; nb++; }
-      }
-    rd::Array2D<int8_t> fd(dem.width(), dem.height(), rd::NO_FLOW);
-    dh::DepressionHierarchy<float> deps; std::vector<dh::Outlet<float>> outlets;
-    dh::FloodAndAssignDepressions<float,rd::Topology::D8>(dem, label, fd, deps, outlets, /*permit_without_baselevel_seed=*/true);
-    oracle[t].label = std::move(label);
-    oracle[t].fd    = std::move(fd);
-    oracle[t].nboundary = nb;
-    oracle[t].ndep  = (int)deps.size() - 1;
-  }
-  // Oracle namespace remap: prefix-sum the per-tile depression counts (the stitch's next_offset
-  // accumulation), then map each tile's local labels into the global grid (BOUNDARY unresolved).
-  rd::Array2D<dh_label_t> gLabel_oracle(W, H, OCEAN);
-  {
-    dh_label_t next = 1;
-    for(int t=0;t<ntiles;t++){ oracle[t].offset = next; next += oracle[t].ndep; }
-    for(int t=0;t<ntiles;t++){
-      const int x0=bounds[t], x1=bounds[t+1];
-      for(int y=0;y<H;y++) for(int x=x0;x<x1;x++)
-        gLabel_oracle(x,y) = gmap(oracle[t].label(x-x0,y), oracle[t].offset);
-    }
-  }
-
-  // ORACLE conduit resolution (the stitch's boundary-graph pass, on the oracle tiles with a
-  // full-grid drain): resolve every BOUNDARY cell to the real depression/ocean it drains into.
-  // Phase 1 localwalk follows each tile's own fd to a local terminal or a seam exit; Phase 2
-  // chase follows exits across tiles to a terminal. Produces the post-conduit global grid.
-  rd::Array2D<dh_label_t> gLabel_oracle_pc = gLabel_oracle;
-  {
-    struct LW { bool terminal; dh_label_t label; int ex,ey; };
-    const auto localwalk = [&](int t,int gx,int gy)->LW{
-      const int x0=bounds[t];
-      for(unsigned guard=0; guard<=oracle[t].label.size(); guard++){
-        const dh_label_t ll = oracle[t].label(gx-x0,gy);
-        if(ll!=BOUNDARY) return { true, gmap(ll,oracle[t].offset), 0,0 };
-        const int8_t f = oracle[t].fd(gx-x0,gy);
-        if(f!=rd::NO_FLOW){ gx+=rd::d8x[f]; gy+=rd::d8y[f]; }
-        else { int nx,ny; bool toO;
-          if(!drain_full(gx,gy,nx,ny,toO) || toO) return { true, OCEAN, 0,0 };
-          return { false, OCEAN, nx, ny }; }
-      }
-      return { true, OCEAN, 0,0 };
-    };
-    std::map<std::pair<int,int>,LW> res;
-    for(int t=0;t<ntiles;t++)
-      for(int y=0;y<H;y++)
-        for(int gx=bounds[t];gx<bounds[t+1];gx++)
-          if(oracle[t].label(gx-bounds[t],y)==BOUNDARY) res[{gx,y}] = localwalk(t,gx,y);
-    const auto chase = [&](int gx,int gy)->dh_label_t{
-      for(unsigned guard=0; guard<=res.size()+1; guard++){
-        const LW &r = res.at({gx,gy});
-        if(r.terminal) return r.label;
-        const int nt = tile_of(r.ex);
-        const dh_label_t nl = oracle[nt].label(r.ex-bounds[nt], r.ey);
-        if(nl!=BOUNDARY) return gmap(nl, oracle[nt].offset);
-        gx=r.ex; gy=r.ey;
-      }
-      return OCEAN;
-    };
-    for(const auto &kv : res) gLabel_oracle_pc(kv.first.first, kv.first.second) = chase(kv.first.first, kv.first.second);
-  }
-
-  // ORACLE outlet database (the stitch's outlet step, on the oracle post-conduit grid): one
-  // entry per depression pair, holding the outlet = the higher-elevation cell of the pair,
-  // keeping the LOWEST such max per pair. Intra-tile adjacencies, then
-  // Barnes' HandleEdge across each seam. This is the object the distributed build must rebuild.
-  // Tie-break: the order of dephier/sill.hpp, which does not depend on the order of the visits, so the
-  // distributed merge -- which visits pairs in rank order, not row-major -- picks the same sill.
-  // Re-derive the oracle outlet set from the resolved oracle labels via the shared scan (dh_outlets.hpp,
-  // ENH-5): intra-tile D8, then HandleEdge across each seam, reading the full grid. Same reduce + skip
-  // rules as the distributed path below and the stitch (that shared code is the whole point of ENH-5).
-  OutletDB<int64_t> odb;
-  {
-    const auto label  = [&](int x,int y){ return gLabel_oracle_pc(x,y); };
-    const auto elev   = [&](int x,int y){ return full(x,y); };
-    const auto cidx   = [&](int x,int y){ return (int64_t)full.xyToI(x,y); };
-    const auto nodata = [&](int x,int y){ return full.isNoData(x,y); };
-    const auto onward = [&](int x,int y){ return OnwardElev(x,y,W,H, elev, is_ocean_full); };
-    OutletScanIntra(odb, 0, W, W, H, label, elev, cidx, nodata, onward,
-                      [&](int x,int nx){ return tile_of(x)==tile_of(nx); });
-    for(size_t b=1;b+1<bounds.size();b++){
-      const int cA=bounds[b]-1, cB=bounds[b];
-      OutletScanSeam(odb, H,
-        [&](int y){return gLabel_oracle_pc(cA,y);},[&](int y){return full(cA,y);},[&](int y){return (int64_t)full.xyToI(cA,y);},[&](int y){return full.isNoData(cA,y);},[&](int y){return onward(cA,y);},
-        [&](int y){return gLabel_oracle_pc(cB,y);},[&](int y){return full(cB,y);},[&](int y){return (int64_t)full.xyToI(cB,y);},[&](int y){return full.isNoData(cB,y);},[&](int y){return onward(cB,y);});
-    }
-  }
-
-  // ---- DISTRIBUTED: one thread-rank per tile, BOUNDARY from a 1-column halo ----
+  // ---- DISTRIBUTED: one thread-rank per tile, each holding a 1-column halo ----
   std::map<OutKey,OutVal>         outlet_db_dist;             // rank 0's merged outlet DB (read in verify)
   dh::DepressionHierarchy<float>  Gdist;                      // rank 0's assembled global hierarchy (leaves)
-  dh_label_t                      n_global_r0 = 0;            // rank 0's global depression count (incl. ocean)
-  // Flat-label reconciliation (ENH-8): reproduce serial's EXACT flat-label partition across seams so the tiled
-  // build is bit-identical to serial (not just volume-correct). Implemented as the fully per-rank chained-halo
-  // replay; the historical rank-0 whole-grid gather ("v1") was retired 2026-07-30 -- this path is strictly
-  // more correct (it fixed v1's findSet(NO_VALUE) crash on some tilings) AND lighter (O(N/P) vs O(N)).
-  // Default OFF => unchanged byte-for-byte.
-  const bool flat_replay = std::getenv("DH_FLAT_PARTITION_REPLAY")!=nullptr;
 
   // The per-rank pipeline: build a RankCtx, then run the stages in order. Each stage reads/writes
   // ctx members (and the rank-0 aggregates passed by reference); no rank reads a foreign tile
   // interior. This is a straight transcription of the eng-doc component order.
   auto rank_main = [&](){
-    RankCtx ctx(full, bounds, W, H, ntiles, ocean_level, halo_cap, c::CommRank());
+    RankCtx ctx(full, bounds, W, H, ntiles, ocean_level, c::CommRank());
 
-    setup_tile(ctx);                              // own columns, ocean labels, halo exchange, BOUNDARY pre-label
-    flood_tile(ctx);                              // Phase A/B/C on this tile's own columns
-    remap_namespace(ctx, n_global_r0);            // per-tile counts -> global offsets (ctx.myoffset)
-    build_global_labels(ctx);                     // this rank's slice into the global namespace (ctx.glab)
-
-    resolve_conduits(ctx);                        // resolve BOUNDARY cells across seams (ctx.glab_pc)
-
-    if(flat_replay) reconcile_flats(ctx, n_global_r0);   // ENH-8: reproduce serial's exact flat-label partition
-
+    setup_tile(ctx);                              // own columns, halo exchange
+    drain_tile(ctx);                              // every own cell's leaf depression (ctx.label, ctx.leaves)
     build_outlets(ctx, outlet_db_dist);           // intra + seam outlet DBs, merged to rank 0
-
-    gather_and_assemble(ctx, flat_replay, n_global_r0, Gdist);   // ship leaf records -> rank 0's Gdist
-
+    gather_leaves(ctx, Gdist);                    // leaf records -> rank 0's Gdist
     construct_hierarchy_and_volumes(ctx, outlet_db_dist, Gdist);  // Phase C + distributed Phase D volumes
-    fix_flowdirs(ctx);                            // seam flowdir fix-up + ENH-1 per-rank flats (ctx.gfix)
+    fix_flowdirs(ctx);                            // flow directions on flats (ctx.fd)
     ship_for_verify(ctx, dist);                   // write this rank's dist[] slot + final barrier
   };
   c::CommInit(ntiles, rank_main);
@@ -1014,9 +505,8 @@ int main(int argc, char **argv){
   if(commt::CommRank()!=0){
     const auto &R = dist[commt::CommRank()];
     DistSlice s; s.w=R.label.width(); s.h=R.label.height(); const int nn=s.w*s.h;
-    s.nboundary=R.nboundary; s.ndep=R.ndep; s.offset=R.offset;
-    s.label.resize(nn); s.glab.resize(nn); s.glab_pc.resize(nn); s.fd.resize(nn); s.gfix.resize(nn);
-    for(int i=0;i<nn;i++){ s.label[i]=R.label(i); s.glab[i]=R.glab(i); s.glab_pc[i]=R.glab_pc(i); s.fd[i]=R.fd(i); s.gfix[i]=R.gfix(i); }
+    s.label.resize(nn); s.fd.resize(nn);
+    for(int i=0;i<nn;i++){ s.label[i]=R.label(i); s.fd[i]=R.fd(i); }
     c::CommSend(s, 0, TAG_DISTSLICE);
     commt::CommShutdown();
     return 0;
@@ -1024,95 +514,24 @@ int main(int argc, char **argv){
   for(int t=1;t<ntiles;t++){
     DistSlice s; c::CommRecv(s, t, TAG_DISTSLICE);
     auto &R = dist[t]; const int nn=s.w*s.h;
-    R.nboundary=s.nboundary; R.ndep=s.ndep; R.offset=s.offset;
-    R.label  =rd::Array2D<dh_label_t>(s.w,s.h); R.glab=rd::Array2D<dh_label_t>(s.w,s.h);
-    R.glab_pc=rd::Array2D<dh_label_t>(s.w,s.h); R.fd  =rd::Array2D<int8_t>(s.w,s.h);
-    R.gfix   =rd::Array2D<int8_t>(s.w,s.h);
-    for(int i=0;i<nn;i++){ R.label(i)=s.label[i]; R.glab(i)=s.glab[i]; R.glab_pc(i)=s.glab_pc[i]; R.fd(i)=s.fd[i]; R.gfix(i)=s.gfix[i]; }
+    R.label=rd::Array2D<dh_label_t>(s.w,s.h); R.fd=rd::Array2D<int8_t>(s.w,s.h);
+    for(int i=0;i<nn;i++){ R.label(i)=s.label[i]; R.fd(i)=s.fd[i]; }
   }
 #endif
 
-  // ---- verify: distributed label+fd must equal the full-grid oracle, cell for cell ----
-  long ldiff=0, fdiff=0, cells=0, nb_o=0, nb_d=0;
-  for(int t=0;t<ntiles;t++){
-    nb_o += oracle[t].nboundary; nb_d += dist[t].nboundary;
-    for(unsigned i=0;i<oracle[t].label.size();i++){
-      cells++;
-      if(oracle[t].label(i)!=dist[t].label(i)) ldiff++;
-      if(oracle[t].fd(i)   !=dist[t].fd(i))    fdiff++;
-    }
+  // ---- verify against serial on the full grid: labels and flow directions cell by cell, then the tree ----
+  rd::Array2D<dh_label_t> label(W, H, OCEAN);
+  rd::Array2D<int8_t>     fd(W, H, rd::NO_FLOW);
+  for(int t=0;t<ntiles;t++) for(int y=0;y<H;y++) for(int x=bounds[t];x<bounds[t+1];x++){
+    label(x,y) = dist[t].label(x-bounds[t],y);
+    fd(x,y)    = dist[t].fd(x-bounds[t],y);
   }
-  const bool phaseab_ok = (ldiff==0 && fdiff==0);
-  std::cout<<(phaseab_ok ? "MPI-PHASEAB-MATCH " : "MPI-PHASEAB-DIFFER ")<<in_name
-           <<" ranks="<<ntiles<<" label_diff="<<ldiff<<" fd_diff="<<fdiff<<"/"<<cells
-           <<" boundary(oracle="<<nb_o<<" dist="<<nb_d<<")\n";
-
-  // ---- remap check: global offsets + the assembled global label grid (pre-conduit) must
-  // equal the stitch's assembly, cell for cell. ----
-  long odiff=0, gdiff=0;
-  rd::Array2D<dh_label_t> gLabel_dist(W, H, OCEAN);
-  for(int t=0;t<ntiles;t++){
-    if(dist[t].offset != oracle[t].offset) odiff++;
-    const int x0=bounds[t], x1=bounds[t+1];
-    for(int y=0;y<H;y++) for(int x=x0;x<x1;x++)
-      gLabel_dist(x,y) = dist[t].glab(x-x0,y);
-  }
-  for(unsigned i=0;i<gLabel_oracle.size();i++)
-    if(gLabel_oracle(i)!=gLabel_dist(i)) gdiff++;
-  const bool remap_ok = (odiff==0 && gdiff==0);
-  std::cout<<(remap_ok ? "MPI-REMAP-MATCH " : "MPI-REMAP-DIFFER ")<<in_name
-           <<" ranks="<<ntiles<<" offset_diff="<<odiff<<"/"<<ntiles
-           <<" glabel_diff="<<gdiff<<"/"<<cells<<" n_global="<<(oracle[ntiles-1].offset+oracle[ntiles-1].ndep)<<"\n";
-
-  // ---- conduit check: the resolved global label grid (BOUNDARY cells now resolved) must
-  // equal the stitch's post-conduit grid, cell for cell. ----
-  long cdiff=0, nboundary=0;
-  rd::Array2D<dh_label_t> gLabel_dist_pc(W, H, OCEAN);
-  for(int t=0;t<ntiles;t++){
-    const int x0=bounds[t], x1=bounds[t+1];
-    for(int y=0;y<H;y++) for(int x=x0;x<x1;x++)
-      gLabel_dist_pc(x,y) = dist[t].glab_pc(x-x0,y);
-  }
-  for(unsigned i=0;i<gLabel_oracle_pc.size();i++){
-    if(gLabel_oracle(i)==BOUNDARY) nboundary++;          // cells the conduit had to resolve
-    if(gLabel_oracle_pc(i)!=gLabel_dist_pc(i)) cdiff++;
-  }
-  const bool conduit_ok = (cdiff==0);
-  std::cout<<(conduit_ok ? "MPI-CONDUIT-MATCH " : "MPI-CONDUIT-DIFFER ")<<in_name
-           <<" ranks="<<ntiles<<" conduit_diff="<<cdiff<<"/"<<cells
-           <<" boundary_resolved="<<nboundary<<"\n";
-
-  // ---- outlet check: the merged distributed outlet DB must equal the stitch's, pair for pair.
-  // Break out cell-only diffs (same pair, same outlet elevation, different equal-elev cell) --
-  // those are order-dependent tie choices that may or may not perturb the final tree. ----
-  long pair_missing=0, elev_diff=0, cell_only=0, extra=0;
-  for(const auto &kv : odb.db){
-    const auto it = outlet_db_dist.find(kv.first);
-    if(it==outlet_db_dist.end()){ pair_missing++; continue; }
-    if(it->second.out_elev != kv.second.out_elev) elev_diff++;
-    else if(!(it->second == kv.second))           cell_only++;   // the cell, or the ground beyond it
-  }
-  for(const auto &kv : outlet_db_dist) if(!odb.db.count(kv.first)) extra++;
-  const bool outlet_ok = (pair_missing==0 && elev_diff==0 && cell_only==0 && extra==0);
-  std::cout<<(outlet_ok ? "MPI-OUTLET-MATCH " : "MPI-OUTLET-DIFFER ")<<in_name
-           <<" ranks="<<ntiles<<" pairs="<<odb.db.size()
-           <<" missing="<<pair_missing<<" extra="<<extra
-           <<" elev_diff="<<elev_diff<<" cell_only_diff="<<cell_only<<"\n";
-
-  // ---- tree check: rank_main already assembled the hierarchy (grid-free Phase C) and computed
-  // volumes with the DISTRIBUTED Phase D (each rank's own cells, reduced to rank 0) -- no rank
-  // read a foreign tile's interior. Here we only contract seam artifacts and require the
-  // canonical signature (which includes per-node cell_count and dep_vol) to equal serial's. ----
-  // Retire the collapse under the flat-label replay: with the correct partition, outlets->ConstructHierarchyAndVolumes build
-  // serial's tree with no seam artifacts and the empty-leaf drop already compacted, so the collapse's
-  // seam-dependent passes would only dissolve REAL structure -- exactly as retired in the stitch.
-  const int n_collapsed = flat_replay ? 0 : CollapseSeamArtifacts(Gdist, full, bounds);
-
-  // serial ground truth (tree + per-cell flowdirs)
-  auto s_label = ocean_labels(full, ocean_level);
-  rd::Array2D<int8_t> s_fd(W, H, rd::NO_FLOW);
-  auto S = dh::GetDepressionHierarchy<float,rd::Topology::D8>(full, s_label, s_fd);
-  ResolveFlatFlowdirs(full, s_fd);                     // serial uses the same deterministic flat routing
+  SerialBuild serial{ocean_labels(full, ocean_level), rd::Array2D<int8_t>(W, H, rd::NO_FLOW), {}};
+  serial.deps = dh::GetDepressionHierarchy<float,rd::Topology::D8>(full, serial.label, serial.fd);
+  const auto &S = serial.deps;
+  const std::string about = in_name+" ranks="+std::to_string(ntiles);
+  const bool labels_ok  = CheckLabels  ("MPI-LABEL", about, serial, Gdist, label);
+  const bool flowdir_ok = CheckFlowdirs("MPI-FLOWDIR", about, full, serial, is_ocean_full, fd);
 
   const std::string sig_dist = dhtest::canonicalize(Gdist);
   const std::string sig_serial = dhtest::canonicalize(S);
@@ -1120,67 +539,22 @@ int main(int argc, char **argv){
   const auto iv_s = dhtest::invariants(S);
   const bool tree_ok = (sig_dist==sig_serial);
   std::cout<<(tree_ok ? "MPI-TREE-MATCH " : "MPI-TREE-DIFFER ")<<in_name
-           <<" ranks="<<ntiles<<" collapsed="<<n_collapsed
-           <<" nodes(serial="<<iv_s.n_nodes<<" dist="<<iv_d.n_nodes<<")"
+           <<" ranks="<<ntiles<<" nodes(serial="<<iv_s.n_nodes<<" dist="<<iv_d.n_nodes<<")"
            <<" total_dep_vol(serial="<<iv_s.total_dep_vol<<" dist="<<iv_d.total_dep_vol<<")\n";
 
-  // ---- decomposition-correctness diagnostic: the NODE COUNT ----
-  // The depression tree is split-invariant: a correct build has the SAME set of depressions no matter
-  // where the tile seams fall, so its node count is independent of the decomposition. An unequal node
-  // count is therefore a NECESSARY-condition symptom that the split changed the tree -- weaker than the
-  // full canonical signature but a real structural signal. It flags TWO things, which the diff must
-  // separate by hand:
-  //   (1) genuine seam artifacts the collapse pass failed to contract -- a spurious extra depression
-  //       (Corsica coastal leaf pre-NoData-fix; testdem8 rim fragment pre-Pass-B2; the residual
-  //       split-10 kerry cases). These are real bugs to chase; the collapse should make node count agree.
-  //   (2) the STRUCTURAL sub-class of the ConstructHierarchyAndVolumes tie-break: at a TIED outlet elevation two basins may be
-  //       rebuilt either as co-equal children of a META or with one ocean_linked into the other -- SAME
-  //       depressions and volume, but meta-vs-ocean_linked changes the node count (kerry_test2: serial
-  //       meta+2 leaves vs stitch 1 leaf + 1 ocean_linked, 4 vs 3 nodes). This CHANGES serial output ->
-  //       Richard-coordinated, acceptable under the volume-correct+valid-tree bar.
-  // (So node count does NOT cleanly isolate "decomposition bug" from all tie-break noise: only the
-  // pure-ORDERING tie-break sub-class preserves node count -- those show DIFFER but DECOMP-CORRECT, e.g.
-  // kerry_test4 splits 3/8. The meta-vs-ocean_linked sub-class does not.) At GEBCO scale there is no
-  // serial to diff; the same invariant then powers a serial-free self-check -- build at two splits, node
-  // counts must agree (a mismatch there is class (1) or (2), never a decomposition that is actually right).
+  // The node count, for a tree that differs from serial's: with as many depressions, only their order in the tree differs.
   const bool decomp_ok = (iv_d.n_nodes == iv_s.n_nodes);
   std::cout<<(decomp_ok ? "MPI-DECOMP-CORRECT " : "MPI-DECOMP-INCORRECT ")<<in_name
            <<" ranks="<<ntiles<<" nodes(serial="<<iv_s.n_nodes<<" dist="<<iv_d.n_nodes<<")\n";
 
-  // Volume-correctness verdict (VOL-MATCH/VOL-DIFFER): total depression volume vs serial -- the acceptance
-  // bar for cases NOT bit-identical to serial (bowl-interior ENH-2 splits, the tie-break class): they are
-  // volume-correct + valid-tree by design even when the tree DIFFERs. Small relative tolerance absorbs the
-  // distributed PhaseD's per-rank summation order; an open depression (inf) or a lost basin -> DIFFER.
+  // The total depression volume. The tolerance is for the ranks' order of summation. An open depression makes it infinite.
   const double v_s = iv_s.total_dep_vol, v_d = iv_d.total_dep_vol;
   const bool vol_ok = std::isfinite(v_s) && std::isfinite(v_d) &&
                       std::fabs(v_d - v_s) <= 1e-6 * std::max(1.0, std::fabs(v_s));
   std::cout<<(vol_ok ? "MPI-VOL-MATCH " : "MPI-VOL-DIFFER ")<<in_name
            <<" ranks="<<ntiles<<" total_dep_vol(serial="<<v_s<<" dist="<<v_d<<")\n";
 
-  // ---- flowdir check: each rank now resolves ITS flats per-rank (ENH-1, ResolveFlatFlowdirsRelaxedPerRank in
-  // rank_main above) using a 1-column seam exchange + convergence all-reduce -- so no rank ever holds a
-  // full-grid field. Here we only ASSEMBLE the per-rank results for the differential check; the flat pass
-  // no longer runs centrally. Must equal serial (ResolveFlatFlowdirs on the full grid), cell for cell. ----
-  rd::Array2D<int8_t> gFix(W, H, rd::NO_FLOW);
-  for(int t=0;t<ntiles;t++){
-    const int x0=bounds[t], x1=bounds[t+1];
-    for(int y=0;y<H;y++) for(int x=x0;x<x1;x++)
-      gFix(x,y) = dist[t].gfix(x-x0,y);
-  }
-  (void)halo_cap;                              // option 2 (now per-rank) supersedes option 3's cap; arg kept for compat
-  long fd_land=0, fd_diff=0;
-  rd::Array2D<int8_t> sdf(W,H,rd::NO_FLOW); rd::d8_flow_directions(full, sdf);   // to split diffs flat vs non-flat
-  long fd_flat=0;                             // diffs at FLAT cells = the per-rank flat resolution's own error
-  for(unsigned i=0;i<full.size();i++){
-    if(full.isNoData(i)) continue;
-    fd_land++;
-    if(gFix(i)!=s_fd(i)){ fd_diff++; if(sdf(i)==rd::NO_FLOW) fd_flat++; }
-  }
-  const bool flowdir_ok = (fd_diff==0);
-  std::cout<<(flowdir_ok ? "MPI-FLOWDIR-MATCH " : "MPI-FLOWDIR-DIFFER ")<<in_name
-           <<" ranks="<<ntiles<<" fd_diff="<<fd_diff<<"/"<<fd_land<<" flat_diff="<<fd_flat<<"\n";
-
-  const int rc = (phaseab_ok && remap_ok && conduit_ok && outlet_ok && tree_ok && flowdir_ok) ? 0 : 1;
+  const int rc = (tree_ok && labels_ok && flowdir_ok) ? 0 : 1;
   commt::CommShutdown();                      // process lifecycle (MPI_Finalize; no-op for the shim)
   return rc;
 }

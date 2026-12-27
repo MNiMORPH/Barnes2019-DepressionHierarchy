@@ -15,8 +15,7 @@
 #     Archer-instrumented OpenMP runtime to test cleanly -- a known gap, not achievable with GCC.)
 #   * RICHDEM_NO_PROGRESS (set on the build target) -- removes richdem's ProgressBar writing shared
 #     std::cerr from every rank thread (a real, if benign, race).
-# We run the flat-replay multi-tile case (most cross-rank machinery). The binary's exit code is ignored
-# (it returns non-zero on a benign flowdir diff); pass/fail = "did the run finish (MPI-TREE-MATCH) with no
+# We run a case of five tiles with flats across them. Pass/fail = "did the run finish (MPI-TREE-MATCH) with no
 # ThreadSanitizer data race".
 #
 # Usage: thread_safety_tsan.sh <dephier_mpi_tsan.exe> <DEM> <ocean> <splits>
@@ -32,7 +31,7 @@ export TSAN_OPTIONS="halt_on_error=1 detect_deadlocks=0"   # detect_deadlocks of
 # ASLR disabled when setarch is available, else run directly.
 runner=(); command -v setarch >/dev/null 2>&1 && runner=(setarch -R)
 
-out="$( OMP_NUM_THREADS=1 DH_FLAT_PARTITION_REPLAY=1 "${runner[@]}" "$BIN" "$DEM" "$OCEAN" "$SPLITS" 2>&1 || true )"
+out="$( OMP_NUM_THREADS=1 "${runner[@]}" "$BIN" "$DEM" "$OCEAN" "$SPLITS" 2>&1 || true )"
 
 if grep -q "ThreadSanitizer: data race" <<<"$out"; then
   echo "THREAD-SAFETY FAIL: ThreadSanitizer reported a data race"
