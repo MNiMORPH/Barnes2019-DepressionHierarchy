@@ -10,7 +10,8 @@
 //THE ORDER:
 //  1. `out_elev`: the water reaches the lower sill first.
 //  2. `beyond_elev`: of sills at one elevation, it goes over the one with the lower
-//     ground beyond.
+//     ground beyond. A flat is one place, as it is in the flood (flood_order.hpp): where
+//     the water comes to a flat, the ground beyond is the lowest ground beside that flat.
 //  3. `out_cell`: of sills that agree in both, the one with the lower cell number.
 //     This is a matter of position, not of physics. In row-major order it does not
 //     depend on the box the terrain was cut out with, on the tiling, or on the order
@@ -50,9 +51,10 @@ struct Sill {
 
 //Water crosses from cell `from` to cell `to`, which touch. The sill is the higher of
 //the two; of two at one elevation, the one with the lower number, so that both
-//directions name the same cell. `onward_of_to` is the elevation that the water of `to`
-//runs to: that of the cell that receives it, or its own for a pit or the ocean, where
-//it stays.
+//directions name the same cell. `onward_of_to` is the elevation of the first lower
+//ground that the water of `to` comes to: that of the cell that receives it, or, on a flat,
+//the lowest ground beside the flat. It is the elevation of `to` itself for a pit or the
+//ocean, where the water stays.
 template<class elev_t, class cell_t>
 Sill<elev_t,cell_t> SillCrossed(
   const elev_t elev_from, const cell_t from,

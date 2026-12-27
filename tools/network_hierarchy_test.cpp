@@ -435,6 +435,14 @@ TEST_CASE("E. A sill two cells wide: the ground beyond is where the far cell's w
   spills_by({1,6,6,5,3,5,6,4}, Exit{S,0.0f}, Exit{B,0.0f}, S);
 }
 
+TEST_CASE("E. A flat rim is one place: the ground beyond it is the lowest beside it, however wide it is"){
+  for(int wide=1;wide<=6;wide++){
+    CAPTURE(wide);
+    std::vector<float> z{1}; z.insert(z.end(), wide, 6.0f); z.insert(z.end(), {3,6,4});   // 1 m beyond the wide rim, 4 m beyond the other
+    spills_by(z, Exit{S,0.0f}, Exit{B,0.0f}, S);
+  }
+}
+
 TEST_CASE("E. Exits: the ground beyond is the exit's level"){
   spills_by({6,3,6}, Exit{S,1.0f}, Exit{B,2.0f}, S);
   spills_by({6,3,6}, Exit{S,2.0f}, Exit{B,1.0f}, B);
@@ -562,7 +570,26 @@ TEST_CASE("E. Every depression leaves by the best of all its ways out, found by 
     const auto net = dh::NetworkOfCells(cells, [&](int x,int y,float g){ return x<0 && y<N/2 ? Exit{S,0.0f} : x==N && y>N/2 ? Exit{B,g} : Exit{}; });
     const auto h   = dh::GetNetworkDepressionHierarchy(net);
     const auto &z  = net.elevation;
-    const auto runs_to = [&](std::size_t c){ return h.receiver[c]==DRAINS_OUT ? net.exit_level[c] : h.receiver[c]==NO_RECEIVER ? z[c] : z[h.receiver[c]]; };
+    // The lowest ground beside the flat that a cell is in, looked for cell by cell; the cell's lowest neighbor if it is in none
+    const auto runs_to = [&](std::size_t c0){
+      const auto beside = [&](std::size_t c){
+        float low = net.exit_kind[c]!=none ? std::min(z[c],net.exit_level[c]) : z[c];
+        for(const auto b : net.neighbors_of(c)) low=std::min(low,z[b]);
+        return low;
+      };
+      float low = beside(c0);
+      if(low<z[c0]) return low;
+      std::set<std::size_t> flat{c0}; std::vector<std::size_t> look{c0};
+      while(!look.empty()){
+        const auto c=look.back(); look.pop_back();
+        for(const auto b : net.neighbors_of(c)) if(z[b]==z[c]){
+          const float beside_b = beside(b);
+          low = std::min(low, beside_b);
+          if(!(beside_b<z[b]) && flat.insert(b).second) look.push_back(b);
+        }
+      }
+      return low;
+    };
 
     // Way out: sill, ground beyond, sill cell; and the leaf it leads into
     using Way = std::tuple<float,float,dh::NetworkCell>;

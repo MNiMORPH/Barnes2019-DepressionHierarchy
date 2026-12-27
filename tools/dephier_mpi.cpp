@@ -100,7 +100,7 @@ struct EdgeStrip {
 
 // Outlet-set messages (eng-doc component 4).
 //   ResStrip -- a resolved edge column {global label, elevation, noData flag, elevation its water runs
-//               on to (OnwardElev, which needs the neighbour's next column)}, exchanged so a
+//               on to (TileDrainage::onward_of)}, exchanged so a
 //               rank can run Barnes' HandleEdge across its seam without the neighbour's interior.
 //   ORec     -- one reduced outlet-DB entry: a depression pair and direction + the lowest sill that
 //               water crosses that way. O(#local depression-adjacencies) per rank, not O(N/P).
@@ -172,6 +172,7 @@ struct RankCtx {
   rd::Array2D<float>              dem;          // per-rank state, filled as the pipeline runs
   rd::Array2D<dh_label_t>         label;        // global labels
   rd::Array2D<int8_t>             fd;
+  rd::Array2D<float>              onward;       // per own cell, the first lower ground that its water comes to
   std::vector<dh::Depression<float>> leaves;    // one for each own pit
   EdgeStrip                       haloL, haloR;
 
@@ -261,7 +262,8 @@ static void drain_tile(RankCtx &ctx){
 
   ctx.label = rd::Array2D<dh_label_t>(w,H);
   ctx.fd    = rd::Array2D<int8_t>(w,H,rd::NO_FLOW);
-  for(int y=0;y<H;y++) for(int x=0;x<w;x++){ ctx.label(x,y)=t.label_of(x0+x,y); ctx.fd(x,y)=t.direction_of(x0+x,y); }
+  ctx.onward= rd::Array2D<float>(w,H);
+  for(int y=0;y<H;y++) for(int x=0;x<w;x++){ ctx.label(x,y)=t.label_of(x0+x,y); ctx.fd(x,y)=t.direction_of(x0+x,y); ctx.onward(x,y)=t.onward_of(x0+x,y); }
   for(const auto pit : t.pits){
     auto &d = ctx.leaves.emplace_back();
     d.pit_cell  = pit;
@@ -277,9 +279,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
   const int r=ctx.r, x0=ctx.x0, x1=ctx.x1, W=ctx.W, H=ctx.H, ntiles=ctx.ntiles;
   auto& dem=ctx.dem; auto& own_label=ctx.label; const auto& bounds=ctx.bounds;
     c::CommBarrier();
-    // Where a cell's water runs on to, over own columns; the halos supply the neighbours across a seam.
-    const auto onward_own = [&](int x,int y){ return OnwardElev(x,y,W,H, [&](int a,int b){ return ctx.elev(a,b); },
-                                                                     [&](int a,int b){ return ctx.is_ocean(a,b); }); };
+    const auto onward_own = [&](int x,int y){ return ctx.onward(x-x0,y); };   // over own columns
     // Intra-tile outlet DB via the shared scan (dh_outlets.hpp, ENH-5): adjacencies whose neighbour is in
     // THIS tile (own columns only). Accessors take GLOBAL (x,y) and map to this tile's local arrays.
     OutletDB<int64_t> myintra;

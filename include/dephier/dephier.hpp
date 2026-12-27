@@ -335,9 +335,8 @@ void FloodAndAssignDepressions(
   #pragma omp parallel for collapse(2) reduction(+:exterior_cells) reduction(merge:ocean_seeds)
   for(int y=0;y<dem.height();y++)
   for(int x=0;x<dem.width();x++){
-    //No cell has a receiver yet. The flood gives one to each cell that it climbs to, and
-    //reads it again to see where water runs on beyond a sill; pits and exterior cells
-    //keep none.
+    //No cell has a receiver yet. The flood gives one to each cell that it climbs to; pits
+    //and exterior cells keep none.
     flowdirs(x,y) = NO_FLOW;
 
     const auto l = label(x,y);
@@ -438,6 +437,12 @@ void FloodAndAssignDepressions(
   //reached.
   using Place = FloodPlace<elev_t>;
   PriorityQueue<elev_t> pq;
+
+  //The elevation of the first lower ground that each labeled cell's water comes to. All
+  //cells of a flat have the same. A cell that keeps its water has its own elevation.
+  std::vector<elev_t> onward(dem.size());
+  for(flat_c_idx i=0;i<onward.size();i++)
+    onward[i] = dem(i);
 
   //Add all the seed cells to the PQ
   for(const auto &x: ocean_seeds)
@@ -547,6 +552,7 @@ void FloodAndAssignDepressions(
         label(ni) = clabel;                           //Give the neighbour my label
         pq.emplace(dem(ni), Place::reached(ni, celev)); //Add the neighbour to the priority queue
         flowdirs(nx,ny) = dinverse[n];                //Neighbour flows in the direction of this cell
+        onward[ni] = celev<dem(ni) ? celev : onward[ci]; //On a flat it runs on to where this cell's water does
       } else if (nlabel==clabel) {
         //Skip because we are not interested in ourself. That would be vain.
         //Note that this case will come up frequently as we traverse flats since
@@ -568,10 +574,7 @@ void FloodAndAssignDepressions(
         if(clabel==OCEAN)
           continue;
 
-        //Where the neighbour's own water runs: to the cell that claimed it, if one did
-        const auto nflow         = flowdirs(ni);
-        const elev_t onward_of_n = nflow==NO_FLOW ? dem(ni) : dem(nx+dx[nflow],ny+dy[nflow]);
-        const auto sill = SillCrossed<elev_t,flat_c_idx>(celev, ci, dem(ni), ni, onward_of_n);
+        const auto sill = SillCrossed<elev_t,flat_c_idx>(celev, ci, dem(ni), ni, onward[ni]);
 
         //We've found an outlet between two depressions. Now we need to
         //determine if it is the lowest outlet between the two.

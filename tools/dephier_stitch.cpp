@@ -60,6 +60,7 @@ struct StitchState {
   dh::DepressionHierarchy<float> G;             // assembled global hierarchy (built state, from here on)
   rd::Array2D<dh_label_t>        gLabel;        // global label grid
   rd::Array2D<int8_t>            gFix;          // per-cell flowdirs
+  rd::Array2D<float>             onward;        // per cell, the first lower ground that its water comes to
   std::vector<dh::Outlet<float>> outlets;       // re-derived outlet set fed to ConstructHierarchyAndVolumes
 
   StitchState(const rd::Array2D<float>& full_, const std::vector<int>& bounds_, float ocean_level_)
@@ -80,6 +81,7 @@ static void drain_tiles(StitchState &st){
   G[0].dep_label = OCEAN;
   st.gLabel = rd::Array2D<dh_label_t>(st.W, st.H, OCEAN);
   st.gFix   = rd::Array2D<int8_t>(st.W, st.H, rd::NO_FLOW);
+  st.onward = rd::Array2D<float>(st.W, st.H);
   for(int t=0;t<st.ntiles;t++){
     for(const auto pit : tiles[t].pits){
       auto &d = G.emplace_back();
@@ -88,6 +90,7 @@ static void drain_tiles(StitchState &st){
     for(int y=0;y<st.H;y++) for(int x=bounds[t];x<bounds[t+1];x++){
       st.gLabel(x,y) = tiles[t].label_of(x,y);
       st.gFix(x,y)   = tiles[t].direction_of(x,y);
+      st.onward(x,y) = tiles[t].onward_of(x,y);
     }
   }
 }
@@ -109,7 +112,7 @@ static void build_outlets(StitchState &st){
     const auto elev   = [&](int x,int y){ return full(x,y); };
     const auto cidx   = [&](int x,int y){ return full.xyToI(x,y); };
     const auto nodata = [&](int x,int y){ return full.isNoData(x,y); };
-    const auto onward = [&](int x,int y){ return OnwardElev(x,y,W,H, elev, [&](int a,int b){ return st.is_ocean(a,b); }); };
+    const auto onward = [&](int x,int y){ return st.onward(x,y); };
     OutletScanIntra(odb, 0, W, W, H, label, elev, cidx, nodata, onward,
                       [&](int x,int nx){ return tile_of(x)==tile_of(nx); });
     for(size_t b=1;b+1<bounds.size();b++){

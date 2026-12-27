@@ -232,12 +232,9 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
   std::unordered_map<OutletLink, Crossing, OutletHash<float>> crossings;
   crossings.reserve(3*(pits+1));
 
-  //The elevation that a labeled cell's water runs on to
-  const auto onward = [&](const NetworkCell c){
-    if(receiver[c]==DRAINS_OUT)  return net.exit_level[c];
-    if(receiver[c]==NO_RECEIVER) return z[c];
-    return z[receiver[c]];
-  };
+  //The elevation of the first lower ground that a labeled cell's water comes to. All cells
+  //of a flat have the same. A cell that keeps its water has its own elevation.
+  std::vector<float> onward = z;
 
   //THE FLOOD, from the lowest cell up. A cell is labeled by the first neighbor that
   //reaches it, and drains to it.
@@ -251,6 +248,7 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
       if(label[c]==NO_DEP){
         label[c]              = OCEAN;
         receiver[c]           = DRAINS_OUT;
+        onward[c]             = level;
         out.cell_leaves_by[c] = net.exit_kind[c];
         pq.emplace(z[c], Place::reached(c, level));
       } else if(label[c]!=OCEAN){
@@ -275,12 +273,13 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
       if(label[b]==NO_DEP){
         label[b]              = label[c];
         receiver[b]           = c;
+        onward[b]             = level<z[b] ? level : onward[c];
         out.cell_leaves_by[b] = out.cell_leaves_by[c];
         pq.emplace(z[b], Place::reached(b, level));
       } else if(label[b]!=label[c] && label[c]!=OCEAN){
         //The water of c's depression crosses to b's. The other direction is seen from b.
         KeepLowestSill(crossings, OutletLink{label[c],label[b]},
-          Crossing{SillCrossed(level, c, z[b], b, onward(b)), out.cell_leaves_by[b]});
+          Crossing{SillCrossed(level, c, z[b], b, onward[b]), out.cell_leaves_by[b]});
       }
     }
   }

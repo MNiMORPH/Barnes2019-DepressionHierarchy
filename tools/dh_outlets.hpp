@@ -31,20 +31,6 @@ namespace dh = richdem::dephier;
 // The skip rule, defined once: a cell participates in an outlet only if it is not "NoData-and-not-OCEAN".
 inline bool OutletSkip(bool is_nodata, dh::dh_label_t label){ return is_nodata && label!=dh::OCEAN; }
 
-// The elevation that a cell's own water runs to, from the grid alone. The flood gives a cell to the first of its
-// neighbours to be taken from the queue, which is its lowest; a pit or an ocean cell keeps its water. So this is
-// the elevation of the receiver that FloodAndAssignDepressions reads from its flowdirs, without needing the
-// flowdirs of cells at a seam, which are not known until the seam is resolved.
-template<class Elev, class IsOcean>
-float OnwardElev(int x,int y,int W,int H, Elev elev, IsOcean is_ocean){
-  float lowest = elev(x,y);
-  if(is_ocean(x,y)) return lowest;
-  for(int ny=std::max(0,y-1);ny<=std::min(H-1,y+1);ny++)
-  for(int nx=std::max(0,x-1);nx<=std::min(W-1,x+1);nx++)
-    lowest = std::min(lowest, elev(nx,ny));
-  return lowest;
-}
-
 // One reduced outlet DB: for each depression pair and direction, the outlet is the HIGHER cell of an adjacency; we keep
 // the lowest one, in the order of dephier/sill.hpp. Templated on the cell-
 // index type (the stitch uses dh::flat_c_idx = uint32_t; the mpi uses global int64_t indices).
@@ -53,7 +39,7 @@ struct OutletDB {
   using Key = std::pair<dh::dh_label_t, dh::dh_label_t>;
   std::map<Key, dh::Sill<float,CellIdx>> db;
 
-  // Water crosses from a cell of depression `from` to a touching cell of `to`. `onward` is OnwardElev of the
+  // Water crosses from a cell of depression `from` to a touching cell of `to`. `onward` is TileDrainage::onward_of the
   // cell of `to`. Water that is in the ocean goes no further, as in FloodAndAssignDepressions.
   void reduce(dh::dh_label_t from, dh::dh_label_t to, float e_from, CellIdx c_from, float e_to, CellIdx c_to, float onward){
     if(from==to || from==dh::OCEAN) return;

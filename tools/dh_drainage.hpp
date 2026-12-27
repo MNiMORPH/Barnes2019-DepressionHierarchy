@@ -187,6 +187,9 @@ class TileDrainage {
   }
 
   dh::dh_label_t label_of(int x,int y) const { return label[at(x,y)]; }   // an own cell's leaf depression, or OCEAN
+  // The elevation of the first lower ground that an own cell's water comes to, which the order of the sills needs
+  // (dephier/sill.hpp): for a cell of a flat, the lowest ground beside the flat, over all its tiles.
+  float          onward_of(int x,int y) const { return place[at(x,y)].from; }
   bool           is_flat (int x,int y) const { return in_flat(at(x,y)); }
   // The D8 direction of the neighbor that the cell drains to. NO_FLOW (0) in a flat, which is decided as a whole and not
   // cell by cell, and in the ocean.
