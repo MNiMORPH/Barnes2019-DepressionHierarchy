@@ -2,19 +2,23 @@
 //
 //The flood takes the lowest place first. Where several are equally low:
 //  1. exits, where water leaves a network (network_hierarchy.hpp);
-//  2. cells that the flood has reached, those that it reached from the highest ground first;
+//  2. cells that the flood has reached, those that it reached from the lowest ground first;
 //  3. ocean cells;
 //  4. pits that it has not reached.
 //What is still equal goes by cell number, the highest first.
+//
+//So where several waters come to a flat, it goes with the one that has the lowest ground beside it, as a
+//full depression does at its sill (sill.hpp). This says which depression the flat belongs to. How water
+//runs across it is another matter.
 //
 //The reason for the order is that the ground alone decides it, down to the cell number, which keeps
 //its order in any box or tile. So a map has one answer, however it is swept or cut, and the answer for
 //a flat can be read from the cells around it without a flood (tools/dh_drainage.hpp).
 //
 //DEPRESSIONS ARE NOT MARKED AS IN THE ORIGINAL DEPRESSION HIERARCHY (Barnes et al.), which took the place
-//that was added to the queue last. Where the ground differs that is often the same choice, since the
-//flood climbs and what it added last it reached from the highest ground. Where the ground does not
-//differ, it was an accident of the sweep. Agreement with the original is not a reason for any rule here.
+//that was added to the queue last. Since the flood climbs, that was often the one that it reached from the
+//highest ground, and otherwise an accident of the sweep. Agreement with the original is not a reason for
+//any rule here.
 //
 //So a pit becomes a depression only when no cell that has a label is left to take at its elevation.
 //By then the flood has spread over every flat that it had reached there, and a pit still without a
@@ -42,7 +46,7 @@ struct FloodPlace {
   //Among places of equal elevation, the queue (radix_heap.hpp) gives the greatest first
   bool operator<(const FloodPlace &o) const {
     if(kind!=o.kind) return kind<o.kind;
-    if(from!=o.from) return from<o.from;
+    if(from!=o.from) return o.from<from;
     return cell<o.cell;
   }
 };

@@ -430,8 +430,8 @@ void FloodAndAssignDepressions(
   std::sort(land_seeds.begin(), land_seeds.end());
 
   //The priority queue ensures that cells are visited in order from lowest to
-  //highest. If two or more cells are of equal elevation then the one reached last,
-  //from the highest ground, is returned from the queue first, and pits that nothing
+  //highest. If two or more cells are of equal elevation then the one reached
+  //from the lowest ground is returned from the queue first, and pits that nothing
   //has reached come last (flood_order.hpp). This ensures that a flat which the flood
   //has reached is claimed whole before any of its cells can start a depression, and
   //that a single depression gets all the cells within a flat area that nothing has

@@ -698,19 +698,20 @@ TEST_CASE("H. A flat that nothing reaches is one depression, with depth"){
   }
 }
 
-TEST_CASE("H. A plain between a pond and the sea goes with the pond, whichever way round"){
-  // The sea reaches the plain's rim from 0 m and the pond reaches the ground around it from 3 m. The pond, from the higher
-  // ground, is taken first and spreads over what is not yet claimed: all but the plain's rim.
+TEST_CASE("H. A plain between a pond and the sea goes with the sea, whichever way round"){
+  // The sea reaches the plain's rim from 0 m and the pond reaches the ground around it from 3 m. The rim, from the lower
+  // ground, is taken first and spreads over what is not yet claimed: all but the pond and the cells beside it.
   const std::vector<std::string> plain = {"~~~~~~~~","~555555~","~555555~","~555555~","~555355~","~555555~","~555555~","~~~~~~~~"};
   for(const auto &m : all_ways_round(plain)){
     const auto h = flood_map(m);
     REQUIRE(h.deps.size()==2);
+    const auto pond = (int)h.deps[1].pit_cell;
     for(int y=0;y<8;y++) for(int x=0;x<8;x++)
-      CHECK(h.label[y*8+x]==(x>1 && y>1 && x<6 && y<6 ? 1u : OCEAN));
+      CHECK(h.label[y*8+x]==(std::abs(x-pond%8)<=1 && std::abs(y-pond/8)<=1 ? 1u : OCEAN));
   }
 }
 
-TEST_CASE("H. A plain that two ponds reach goes with the higher"){
+TEST_CASE("H. A plain that two ponds reach goes with the lower"){
   // The walls keep the sea off. Both ponds spill over the plain, at 5 m.
   for(const auto &m : all_ways_round({"9999999999","9155555539","9999999999","~~~~~~~~~~"})){
     const auto h = flood_map(m);
@@ -720,8 +721,8 @@ TEST_CASE("H. A plain that two ponds reach goes with the higher"){
     REQUIRE(leaves==2);
     const auto flat = [&](std::size_t c){ return m[c/h.nx][c%h.nx]=='5'; };
     for(std::size_t c=0;c<h.label.size();c++) if(flat(c)) cells[(int)h.deps[h.label[c]].pit_elev]++;
-    CHECK(cells[1]==1);                          // only the cell beside it
-    CHECK(cells[3]==5);
+    CHECK(cells[1]==5);
+    CHECK(cells[3]==1);                          // only the cell beside it
   }
 }
 
