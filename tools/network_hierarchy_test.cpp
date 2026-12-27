@@ -393,6 +393,18 @@ TEST_CASE("E. Each full depression takes its own best way out, whatever its neig
   }
 }
 
+TEST_CASE("E. Where the box ends does not decide a spill, though the land beyond both rims runs off its edge"){
+  // Beyond the left rim the ground is higher than beyond the right one, but falls further to a distant edge
+  const auto ground = [](int x){ return x==0 ? 3.0f : x==-1 || x==1 ? 6.0f : x<0 ? 5.0f+0.10f*(x+2) : 4.8f-0.05f*(x-2); };
+  for(const int left : {5,20}) for(const int right : {5,20}){
+    CAPTURE(left); CAPTURE(right);
+    std::vector<float> z; for(int x=-left;x<=right;x++) z.push_back(ground(x));
+    const auto h = dh::GetNetworkDepressionHierarchy(row_of(z, Exit{S,z.front()}, Exit{B,z.back()}));
+    REQUIRE(h.deps.size()==2);
+    CHECK(h.spill_leaves_by[1]==B);
+  }
+}
+
 TEST_CASE("E. Two rim cells of one height, one of them the neighbor's"){
   // 2 [6] 5 4 3 [6] 4. The left 6 belongs to the 2 outside; beyond it the ground falls to 2 m. The right 6 belongs to the
   // lake; beyond it the ground falls to 4 m. The lower of the two cells that touch is the lake's own 5 on the left, so
