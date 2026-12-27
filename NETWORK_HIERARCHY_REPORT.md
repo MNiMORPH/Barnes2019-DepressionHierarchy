@@ -5,7 +5,7 @@
 Answers `HANDOFF_WTM_NETWORK_HIERARCHY.md`.
 
 **Since then:** cells of equal elevation are taken in another order (`include/dephier/flood_order.hpp`), so that a flat
-does not make depressions of no depth. See `FLAT_ORDER_REPORT.md`, which also names the commit to vendor. The numbers
+does not make depressions of no depth. See `FLAT_ORDER_REPORT.md`, whose top names the commit to vendor. The numbers
 below are from before that change, at `897297e`.
 
 ## What now exists

@@ -2,9 +2,26 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-**Since then (2026-12-27):** the replay described below is retired. The tiled and MPI builds decide each flat once
-(`tools/dh_drainage.hpp`) and equal serial without a setting; see `BENCHMARKS.md`. The headers in `include/` give the same
-results as at `114326d` (only comments changed), so WTM has nothing to vendor again.
+**Since then (2026-12-27), two changes. The commit to vendor is now `8d10030b`, not `114326d`.**
+
+1. **A flat goes with the lowest ground beside it, not the highest.** Andy: "If so, lower first." This replaces choice 1 at
+   the end, which he had confirmed the day before, and agrees with the rule for sills. "Beside it" is local: the ground just
+   below the edge of the flat, not the pit. Measured on the 37 WTM fixtures against WTM's old code:
+
+   | fixtures out of 37 where this agrees | `114326d` | `8d10030b` |
+   |---|---|---|
+   | every depression's sill level and volume | 36 | 36 |
+   | every cell's first sill level | 36 | 23 |
+
+   So the lakes are the same, and the level ground around them changes hands: in `golden/transient_test` the plain now
+   drains to the sea and not to the pond, 108 of 196 cells. Expect the references of these to move where rain on level ground
+   matters: `golden/transient_test`, `golden/runoff_test`, `golden/runoff_test_hi`, `fsm_exit_path` (every arm),
+   `fsm_cascade`, `fsm_fullness`, `multilake`, `et_eff`, `direct_to_runoff`, `coupling_iteration`. The list under "What WTM
+   should expect" below is from before this.
+2. **The replay described below is retired.** The tiled and MPI builds decide each flat once (`tools/dh_drainage.hpp`) and
+   equal serial without a setting; see `BENCHMARKS.md`.
+
+What follows describes `114326d`.
 
 Answers `HANDOFF_FLAT_ORDER.md`. **The commit to vendor: `114326d`.** The headers are now seven: `flood_order.hpp` is new.
 
@@ -119,7 +136,7 @@ terraces 0.18 against 0.21; one plain 0.19 against 0.25.
 
 **Confirmed, both (Andy, 2026-12-26: "Yes to both").**
 
-1. Of two fronts that reach a flat, the one from the higher ground gets it. This is what Barnes's queue did and what WTM's
+1. *(Replaced 2026-12-27: the lower ground.)* Of two fronts that reach a flat, the one from the higher ground gets it. This is what Barnes's queue did and what WTM's
    references were made with. It is not the rule for sills, by which water goes to the lower ground.
 2. Land at the ocean's level beside the ocean drains to it, where the old code made it a depression of no depth.
 

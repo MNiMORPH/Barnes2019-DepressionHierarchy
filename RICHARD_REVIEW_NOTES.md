@@ -94,21 +94,21 @@ tree/labels for the affected cases, so they're yours to bless.
    **Choices to confirm:** (a) the ground beyond is compared by *elevation*, not slope, so a diagonal neighbor is not
    discounted for its distance; (b) the keys after it are positional (cell numbers in row-major order).
 
-5. **Your "last added, first taken" is back among cells of equal elevation, with the cell index only where it left the
-   choice to the sweep** (`include/dephier/flood_order.hpp`; 2026-12-26). Supersedes the order of #2; the sort stays.
-   **Why:** #2 put cells of equal elevation in the order of their index alone. That lost two things that your order had.
-   - *A flat that the flood has reached was claimed whole before a pit on it was taken*, because pits are added first.
-     By index, a pit with a higher index than the flood's front became a depression of its own, with its sill at its own
-     pit: 11 of the 111 leaves on the `test_cases` DEMs, and 3817 of 38,489 on 400 random grids of 8 levels.
-   - *Of two fronts that reach a flat, the one that came from higher ground got it*, because it was added later.
-   **The rule:** exits of a network first; then cells that the flood has reached, those reached from the highest ground
+5. **Among cells of equal elevation, those that the flood has reached come first, from the lowest ground up**
+   (`include/dephier/flood_order.hpp`; 2026-12-26 and 27). Supersedes the order of #2; the sort stays.
+   **Why:** #2 put cells of equal elevation in the order of their index alone. A pit with a higher index than the flood's
+   front then became a depression of its own on a flat that the flood had already reached, with its sill at its own pit: 11
+   of the 111 leaves on the `test_cases` DEMs, and 3817 of 38,489 on 400 random grids of 8 levels.
+   **The rule:** exits of a network first; then cells that the flood has reached, those reached from the lowest ground
    first; then ocean cells; then unreached pits; and at last by cell index, highest first. All of it can be read from the
-   ground, so it is the same for any tiling. It is your order except in one case: a pit at the level of an ocean cell came
-   before the ocean and now comes after it, so land at sea level beside the sea is not a depression.
-   **Effect (measured):** no leaf has its sill at its pit, and exactly those 11 and 3817 are gone. 8 of 28 fixtures change
-   their tree (`kerry_test4`, `5`, `6`, `10`, `11`, `12`, `testdem10`, Corsica). The tiled and MPI builds with the flat
-   replay equal serial on all 146 fixture and split combinations. **Cost:** none on rough ground; on flats the flood is 13
-   to 23 % faster than with #2, because there are fewer cells to sort and fewer depressions.
+   ground, so it is the same for any tiling.
+   **It is not your order.** Yours took the cell added last, so a pit that had not been reached also came after the flood,
+   but of two fronts that reach a flat the one from *higher* ground usually got it. Here the lower does, as at a sill (#4).
+   And land at sea level beside the sea is no longer a depression.
+   **Effect (measured):** no leaf has its sill at its pit. 8 of 28 fixtures change their tree
+   (`kerry_test10`, `kerry_test11`, `kerry_test12`, `kerry_test4`, `kerry_test6`, `kerry_test9`, `testdem10`, `corsica.tif`). The tiled and MPI builds equal serial on every fixture and
+   split. **Cost:** none on rough ground; on flats the flood is faster than with #2, because there are fewer cells to sort
+   and fewer depressions.
 
 ## Changes that PRESERVE serial output (FYI, verified byte-identical)
 

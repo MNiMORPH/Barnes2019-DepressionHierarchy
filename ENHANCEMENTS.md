@@ -461,7 +461,7 @@ Progress this session on the split-invariance program the diagnostic measures:
 ## ENH-7: geometry-deterministic flat LABEL assignment (a deterministic label set)
 
 **Update 2026-12-26:** the flood's order among cells of one elevation is now in `include/dephier/flood_order.hpp`: cells
-that it has reached, those reached from the highest ground first; then ocean cells; then unreached pits; and the highest
+that it has reached, those reached from the lowest ground first; then ocean cells; then unreached pits; and the highest
 cell index only after that. Where this entry says "highest-index-first", read that order.
 
 **Update 2026-12-27: superseded.** The flood is no longer replayed. With the order above, what a flat goes to can be read
