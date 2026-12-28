@@ -2,8 +2,9 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-**The commit to vendor: `f80ac9d4`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`,
-`c7e31fb7`, `c9d94bee`, and `fbe39f56`, which is the tag `geographic-tie-rule`. Seven headers, as before. It gives the same
+**The commit to vendor: `0a3796da`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`,
+`c7e31fb7`, `c9d94bee`, and `fbe39f56`, which is the tag `geographic-tie-rule`. Eight headers now: `filling_order.hpp` is new
+(`RELEASE_PLAN.md`, part 2h), and `my_cells` is gone from the network's records. It gives the same
 hierarchy as `c9d94bee`, but where the ground has negative zero or NaN: see `DH_REVIEW_REPORT.md`, which also has one
 case in which a pit cell now decides which leaf is named.
 

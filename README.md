@@ -129,6 +129,17 @@ hierarchy that `GetDepressionHierarchy` gives it. Header-only, C++20, no GDAL.
     });
     const auto h = dh::GetNetworkDepressionHierarchy(net);     // h.deps, h.label, h.receiver, h.spill_leaves_by, ...
 
+**In what order do a depression's cells go under water?** `CellsInFillingOrder` (in `include/dephier/filling_order.hpp`) lists
+the cells of each leaf depression from the lowest up, each once, and marks where a new level begins: cells of one elevation
+go under together. It reads a hierarchy and changes nothing in it, and works on a raster's or a network's alike:
+
+    const auto order = dh::CellsInFillingOrder(net, h);        // or (dem, label, deps) for a raster
+    for(std::size_t i=order.first[d]; i<order.first[d+1]; i++) // the cells of leaf d
+      if(order.new_level[i]) { /* the water comes to the next level */ }
+
+A model that turns a volume of water into a water level can use this in place of an order of its own, so that it and the
+hierarchy mean the same cells by one level.
+
 Which way does a full depression spill when several sills tie? In every build here
 (raster, network, tiled, and MPI), over the one with the lowest ground beyond it,
 and a flat rim counts as one place. If that ties too, the northernmost, and then the westernmost: a

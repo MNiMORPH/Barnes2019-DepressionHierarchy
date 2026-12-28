@@ -2,7 +2,7 @@
 
 **STATUS: COMPLETE** (2026-12-28, branch `network-hierarchy`; local, not pushed). Answers `HANDOFF_DH_REVIEW.md`.
 
-**The commit to vendor is now `f80ac9d4`.** It replaces the tag `geographic-tie-rule` (`58810f9`), whose headers have the
+**The commit to vendor is now `0a3796da`** (since the review: the cell lists of `RELEASE_PLAN.md`, part 2h; at the end of the review it was `f80ac9d4`). It replaces the tag `geographic-tie-rule` (`58810f9`), whose headers have the
 first two defects below. Three of the seven headers changed: `radix_heap.hpp`, `dephier.hpp`, and a comment in `sill.hpp`.
 On input without negative zero and without NaN, the hierarchy is the same as at the tag, but for the leaf named in one
 rare case: "Settled: the numbering of the leaves could decide", below.
