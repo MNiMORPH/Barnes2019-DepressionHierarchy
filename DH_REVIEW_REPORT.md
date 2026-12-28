@@ -89,6 +89,34 @@ On the final code (`f80ac9d4`, with the pit cell settling equal outlets):
 Before the pit cell was in, on `53b0dd98`: the build takes as long as it did at the tag (`dephier_stats.exe` on Minneopa at
 1 m, one thread, five runs each: 0.31 to 0.36 s at the tag, 0.31 to 0.33 s after). Not timed again since.
 
+## The orientation of the map (Andy's question, 2026-12-28)
+
+**What the ground decides does not depend on orientation.** A map was built in all eight orientations (mirrored east to
+west, north to south, and with rows and columns exchanged, in every combination). On 8,000 small maps in the 7 other
+orientations each, the 43,456 cases with nothing marked as decided by position kept their hierarchy, and every cell that
+changed depression in the others is marked, or drains to a place that changed (`by_position_test`).
+
+**What position decides changes with orientation, as it must:** it is the land itself that is turned, and another cell is
+then the northernmost. On the Minneopa DEM (921,471 land cells), cells that go to another depression:
+
+| orientation | as measured | to 0.1 m | to 1 m |
+|---|---|---|---|
+| mirrored east to west | 0 | 16,167 | 96,847 |
+| mirrored north to south | 147 | 35,714 | 417,171 |
+| half turn | 147 | 47,627 | 432,779 |
+| rows and columns exchanged | 127 | 12,011 | 273,608 |
+| quarter turn | 127 | 25,286 | 303,250 |
+| quarter turn the other way | 35 | 26,542 | 331,227 |
+| exchanged and half turn | 35 | 39,422 | 358,133 |
+
+As measured, position decided 37 sloping cells and nothing else, and at most 23 of 21,584 depressions differ in sill, size, or
+volume. At 1 m it decided 18,170 sloping cells, 5,003 flats, and 1,657 ways out, and up to 47% of the land changes hands.
+
+**How a raster is stored does not change the answer.** The same terrain (Minneopa at 1 m) stored with its rows from the
+south, or its columns from the east, is refused. Made north-up by the command that the refusal prints, it gives the same
+labels, the same map and table of ties, and the same graph, file for file. A rotated raster must be resampled, which makes
+another terrain.
+
 ## Fragile, and left as it is
 
 - **A flat is one place because the queue is a stack within one elevation.** `radix_heap.hpp` sorts the cells of an
