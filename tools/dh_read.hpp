@@ -7,8 +7,10 @@
 
 #include <richdem/common/Array2D.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -18,8 +20,18 @@ inline bool is_north_up(const std::vector<double> &g){
 }
 
 // A raster with no georeference passes: richdem gives it a north-up one, with a warning. Its first row is then "north".
+//
+// Where the raster's NoData is NaN, its NoData cells get a number, the lowest there is, and that becomes the NoData value.
+// NaN equals nothing, itself included, so richdem's isNoData() would find none of them, and the programs here would take
+// them for land. A NaN in a raster with another NoData value stays, and the library refuses it.
 inline richdem::Array2D<float> ReadNorthUp(const std::string &filename){
   richdem::Array2D<float> dem(filename);
+  if(std::isnan(dem.noData())){
+    const float no_data = std::numeric_limits<float>::lowest();
+    for(unsigned i=0;i<dem.size();i++)
+      if(std::isnan(dem(i))) dem(i) = no_data;
+    dem.setNoData(no_data);
+  }
   if(!is_north_up(dem.geotransform)){
     std::cerr<<"E '"<<filename<<"' is not north-up (rows from north to south, columns from west to east, no rotation). "
              <<"Where the ground ties, the hierarchy goes by position, and would do so wrongly. "

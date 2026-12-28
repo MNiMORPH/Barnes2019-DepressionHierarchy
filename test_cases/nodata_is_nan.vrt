@@ -1,0 +1,7 @@
+<VRTDataset rasterXSize="40" rasterYSize="40">
+  <GeoTransform>0, 1, 0, 40, 0, -1</GeoTransform>
+  <VRTRasterBand dataType="Float32" band="1">
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource><SourceFilename relativeToVRT="1">edge_seam.dem</SourceFilename><SourceBand>1</SourceBand><NODATA>-9999</NODATA></ComplexSource>
+  </VRTRasterBand>
+</VRTDataset>

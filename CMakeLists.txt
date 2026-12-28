@@ -63,6 +63,10 @@ if(USE_GDAL AND GDAL_FOUND)
     set_tests_properties(refuses_${way} PROPERTIES PASS_REGULAR_EXPRESSION "is not north-up")
   endforeach()
 
+  # A raster whose NoData is NaN: its NoData cells are ocean, as any other NoData is. The same map as north_up.vrt.
+  add_test(NAME reads_nodata_that_is_nan COMMAND dephier_ties.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/nodata_is_nan.vrt -9999)
+  set_tests_properties(reads_nodata_that_is_nan PROPERTIES PASS_REGULAR_EXPRESSION "ways out of leaf depressions   0 of 1[^0-9].*sloping cells                  0 of 1442")
+
   add_executable(dephier_flat_extent.exe tools/dephier_flat_extent.cpp)
   target_link_libraries(dephier_flat_extent.exe PRIVATE dephier richdem)
 
