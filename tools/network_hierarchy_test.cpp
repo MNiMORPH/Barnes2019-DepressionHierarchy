@@ -915,6 +915,48 @@ TEST_CASE("H. No depression is without depth, on ground that is mostly flats"){
   CHECK(flats_reached>1000);                             // cells that the flood claimed along a flat it had come to
 }
 
+// ---- J ----
+
+TEST_CASE("J. In double precision a raster has the hierarchy that it has in single"){
+  // The same ground, which single precision holds exactly: nothing may depend on the type. Rounded to whole meters,
+  // to tenths, and not at all; with zero and negative zero among the first.
+  std::size_t deps_seen=0, merged=0;
+  std::vector<Raster> maps;
+  for(const double step : {1.0, 0.1, 0.0}) for(const auto &r : made_up(step, -1000.0f)) maps.push_back(r);
+  for(const char *name : {"kerry_test4.dem", "kerry_test10.dem", "kerry_test12.dem", "testdem8.dem", "testdem10.dem"}) maps.push_back(read_asc(name));
+  for(const auto &r : maps){
+    CAPTURE(r.name);
+    REQUIRE(r.nx>0);
+    rd::Array2D<float>          dem  (r.nx, r.ny);
+    rd::Array2D<double>         dem2 (r.nx, r.ny);
+    rd::Array2D<dh::dh_label_t> label(r.nx, r.ny, dh::NO_DEP), label2(r.nx, r.ny, dh::NO_DEP);
+    rd::Array2D<rd::flowdir_t>  fd   (r.nx, r.ny, rd::NO_FLOW), fd2  (r.nx, r.ny, rd::NO_FLOW);
+    for(unsigned i=0;i<dem.size();i++){
+      dem(i) = r.z[i]==0 && i%2 ? -0.0f : r.z[i];
+      dem2(i) = dem(i);
+      if(r.sea[i]){ label(i)=OCEAN; label2(i)=OCEAN; }
+    }
+    const auto a = dh::GetDepressionHierarchy<float, rd::Topology::D8>(dem,  label,  fd);
+    const auto b = dh::GetDepressionHierarchy<double,rd::Topology::D8>(dem2, label2, fd2);
+    REQUIRE(a.size()==b.size());
+    for(unsigned i=0;i<dem.size();i++){ REQUIRE(label(i)==label2(i)); REQUIRE(fd(i)==fd2(i)); }
+    for(std::size_t d=1;d<a.size();d++){
+      CAPTURE(d);
+      CHECK(a[d].pit_cell==b[d].pit_cell);   CHECK(a[d].out_cell==b[d].out_cell); CHECK(a[d].parent==b[d].parent);
+      CHECK(a[d].odep==b[d].odep);           CHECK(a[d].geolink==b[d].geolink);   CHECK(a[d].lchild==b[d].lchild);
+      CHECK(a[d].rchild==b[d].rchild);       CHECK(a[d].ocean_parent==b[d].ocean_parent);
+      CHECK((double)a[d].out_elev==b[d].out_elev); CHECK(a[d].cell_count==b[d].cell_count);
+      CHECK(a[d].dep_vol==doctest::Approx(b[d].dep_vol).epsilon(1e-6));
+      deps_seen++; merged += a[d].lchild!=NO_VALUE;
+    }
+    const auto order  = dh::CellsInFillingOrder(dem,  label,  a);
+    const auto order2 = dh::CellsInFillingOrder(dem2, label2, b);
+    CHECK(order.cell==order2.cell); CHECK(order.new_level==order2.new_level);
+  }
+  CHECK(deps_seen>150);
+  CHECK(merged>10);
+}
+
 // ---- I ----
 
 // What CellsInFillingOrder promises, checked on any labels and elevations
