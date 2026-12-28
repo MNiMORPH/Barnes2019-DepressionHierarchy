@@ -82,7 +82,8 @@ tree/labels for the affected cases, so they're yours to bless.
    (299.762634 m) on others, in WTM's copy of this code. Rules #1 and #3 make the choice repeatable but leave it to
    position; it could send the water toward the higher side.
    **The rule:** a full depression spills over its lowest sill; of equals, over the one with the lowest ground beyond;
-   of equals again, over the lower cell number. A flat rim counts as one place: the ground beyond it is the lowest beside the
+   of equals again, over the rim cell with the lower number, and then toward the cell just beyond with the lower number
+   (2026-12-28; it no longer compares pit cells). A flat rim counts as one place: the ground beyond it is the lowest beside the
    flat, however wide it is (2026-12-27). Two consequences for the code:
    - *An outlet has a direction.* What lies beyond a sill depends on the side the water comes from, so the table keeps
      one outlet for each pair and direction (as many records as before, since the old table held each pair in both
@@ -101,7 +102,7 @@ tree/labels for the affected cases, so they're yours to bless.
    front then became a depression of its own on a flat that the flood had already reached, with its sill at its own pit: 11
    of the 111 leaves on the `test_cases` DEMs, and 3817 of 38,489 on 400 random grids of 8 levels.
    **The rule:** cells that the flood has reached, those reached from the lowest ground first; then exits of a network, and
-   ocean cells; then unreached pits; and at last by cell index, highest first. All of it can be read from the
+   ocean cells; then unreached pits; and at last by cell index, lowest first (2026-12-28), as at sills. All of it can be read from the
    ground, so it is the same for any tiling.
    **It is not your order.** Yours took the cell added last, so a pit that had not been reached also came after the flood,
    but of two fronts that reach a flat the one from *higher* ground usually got it. Here the lower does, as at a sill (#4).

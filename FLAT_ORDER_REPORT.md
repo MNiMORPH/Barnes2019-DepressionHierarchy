@@ -2,15 +2,29 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-**Do not vendor yet.** The rules below hold as of `c7e31fb7`, but Andy is still considering the last resort between equals (now
-the cell number). WTM's references should move once, after that.
+**The commit to vendor: `c9d94bee`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`, and
+`c7e31fb7`. Seven headers, as before.
 
-**The rules (Andy, 2026-12-27).** Three come from the ground:
+**The rules.** Three come from the ground:
 
 1. Water goes to the lowest ground beside it.
 2. A flat is one place, both when a depression claims it and when water crosses it as a rim. The ground beyond a flat rim is
    the lowest ground beside the flat.
 3. An exit is ground at its own level, and has no precedence. A flat with lower ground beside it goes there.
+
+Where these do not decide, **position** does: the lower cell number, at saddles and flats alike. In row-major order that is the
+cell farther north, and then farther west. At a saddle it is the rim cell, and then the cell just beyond it. It is a convention:
+between two sides that are the same, no rule about the ground can choose. The pits play no part.
+
+`dephier_ties.exe <DEM> <ocean level>` counts how often position decided. On the Minneopa DEM (925,955 cells): no saddle of a
+leaf depression, no flat, and 75 of 892,341 sloping cells. With elevations rounded to 1 m: 1,337 of 3,297 saddles, 5,003 of
+24,109 flats, and 32,379 of 476,077 sloping cells. Two other ways to decide were looked at: the lower pit (issue 7, tried and
+not adopted), and more than two links at a node.
+
+Checked at `c9d94bee`: `ctest` 45 of 45, with assertions on as well; tiled and MPI equal to serial on every fixture, on 780 runs of
+hard grids, and on the Minneopa DEM as it is and rounded; sills and volumes as in WTM's old code on 36 of its 37 fixtures.
+What changes for WTM: `Sill` has one more field, `onto_cell`; the pit of a flat floor is its lowest-numbered cell, not its
+highest.
 
 Rule 1 was in `8d10030b`. Rules 2 and 3 are new in `c7e31fb7`: before, a lake went over a one-cell rim to 4 m instead of a wider
 one to 1 m, and a flat at 5 m left by an exit at 5 m past ground at 2 m. Against `8d10030b`: 4 of 31 raster fixtures change

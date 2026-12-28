@@ -79,6 +79,7 @@ merging pair its own best way. Those are the 9.
 
 1. The ground beyond is compared by elevation, not slope.
 2. After that, ties go to the lower cell number, then the lower pit cells. Position only, and the same in every box.
+   *(Since 2026-12-28 the cell just beyond the rim instead of the pit cells.)*
 3. Between exits that agree in level and cell, the smaller kind. In WTM's numbering that is the coast, as now.
 4. Ground, or the level of an exit, that is not a number is refused. WTM does not check.
 5. The network's records are extensible, and the shared `Depression` did not grow. WTM derives its record from

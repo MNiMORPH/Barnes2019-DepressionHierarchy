@@ -120,7 +120,8 @@ hierarchy that `GetDepressionHierarchy` gives it. Header-only, C++20, no GDAL.
 
 Which way does a full depression spill when several sills tie? In every build here
 (raster, network, tiled, and MPI), over the one with the lowest ground beyond it,
-and a flat rim counts as one place. The rule is defined once, in `include/dephier/sill.hpp`.
+and a flat rim counts as one place. If that ties too, the cell farther north, and then farther west: a
+convention, which `dephier_ties.exe` counts the uses of. The rule is defined once, in `include/dephier/sill.hpp`.
 
 Distributed (parallel) build — worked example: Corsica
 ======================================================
