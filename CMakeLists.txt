@@ -44,6 +44,10 @@ if(USE_GDAL AND GDAL_FOUND)
   add_executable(dephier_stats.exe tools/dephier_stats.cpp)
   target_link_libraries(dephier_stats.exe PRIVATE dephier richdem)
 
+  # Counts the choices that the ground leaves open. flat_at_seam is small and level enough to check by eye.
+  add_executable(dephier_ties.exe tools/dephier_ties.cpp)
+  target_link_libraries(dephier_ties.exe PRIVATE dephier richdem)
+
   add_executable(dephier_flat_extent.exe tools/dephier_flat_extent.cpp)
   target_link_libraries(dephier_flat_extent.exe PRIVATE dephier richdem)
 
