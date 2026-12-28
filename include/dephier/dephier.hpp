@@ -146,6 +146,24 @@ struct Outlet {
   }
 };
 
+//A choice of ConstructHierarchy that the ground left open, so that position made it (sill.hpp).
+//Only choices that lead to different leaf depressions are recorded: of two equal sills into
+//the same one, position still picks the cell, and nothing else depends on it.
+template<class elev_t>
+struct ChoiceByPosition {
+  enum class Of {
+    WAY_OUT, //Where the full depression `dep` spills: over `taken`, and `other` was as good
+    MERGER   //Three or more full depressions spill into each other in a ring. The one that
+             //spills over `taken` (`dep`) merged first, and the one with `other` could have.
+  };
+  Of             of;
+  dh_label_t     dep;
+  Outlet<elev_t> taken;
+  Outlet<elev_t> other;
+};
+
+
+
 //We'll initially keep track of outlets using a hash table. Hash tables require
 //that every item they contain be reducible to a numerical "key". We provide
 //such a key for outlets here.
@@ -668,10 +686,12 @@ void FloodAndAssignDepressions(
 //`dep_t` is Depression<elev_t> or a record derived from it, so that a caller that keeps
 //more for each depression (area, cells, stored water) builds its own records with this
 //same code, and no other caller carries the extra fields.
+//`by_position`, if given, gets every choice here that position made. It changes nothing.
 template<class elev_t, class dep_t>
 void ConstructHierarchy(
   std::vector<dep_t>          &depressions,
-  std::vector<Outlet<elev_t>> &outlets
+  std::vector<Outlet<elev_t>> &outlets,
+  std::vector<ChoiceByPosition<elev_t>> *by_position = nullptr
 ){
   static_assert(std::is_base_of_v<Depression<elev_t>, dep_t>, "ConstructHierarchy needs records derived from Depression");
   ProgressBar progress;
@@ -767,6 +787,26 @@ void ConstructHierarchy(
     return top;
   };
 
+  //Called when `dep` leaves by its first outlet, for good. Goes down its heap in order, as
+  //far as the ground ties, to the first outlet that leads to another leaf.
+  const auto note_way_out = [&](const dh_label_t dep, const outlet_idx first){
+    if(by_position==nullptr)
+      return;
+    std::priority_queue<outlet_idx, std::vector<outlet_idx>, std::greater<>> next_ones;
+    for(next_ones.push(first); !next_ones.empty();){
+      const auto o = next_ones.top();
+      next_ones.pop();
+      if(!outlets[o].sill.ties_with(outlets[first].sill))
+        return;
+      if(outlets[o].to!=outlets[first].to && djset.findSet(outlets[o].to)!=dep){
+        by_position->push_back({ChoiceByPosition<elev_t>::Of::WAY_OUT, dep, outlets[first], outlets[o]});
+        return;
+      }
+      if(heap_left [o]!=NONE) next_ones.push(heap_left [o]);
+      if(heap_right[o]!=NONE) next_ones.push(heap_right[o]);
+    }
+  };
+
   //The depressions we have passed, each with the outlet it leaves by, and where in the
   //path each of them is
   struct Step { dh_label_t dep; outlet_idx outlet; };
@@ -809,6 +849,7 @@ void ConstructHierarchy(
         const auto &outlet  = outlets[here.outlet];
         const auto depa_set = here.dep;
         const auto depb     = outlet.to;
+        note_way_out(here.dep, here.outlet);
         place_in_path[here.dep] = NONE;
         path.pop_back();
 
@@ -859,6 +900,18 @@ void ConstructHierarchy(
           if(path[i].outlet<path[a].outlet)
             a = i;
         const auto b = a+1<path.size() ? a+1 : round_begin;
+
+        note_way_out(path[a].dep, path[a].outlet);
+        note_way_out(path[b].dep, path[b].outlet);
+        if(by_position!=nullptr && path.size()-round_begin>2){
+          auto second = b;
+          for(auto i=round_begin;i<path.size();i++)
+            if(i!=a && path[i].outlet<path[second].outlet)
+              second = i;
+          const auto &taken = outlets[path[a].outlet], &other = outlets[path[second].outlet];
+          if(taken.sill.ties_with(other.sill))
+            by_position->push_back({ChoiceByPosition<elev_t>::Of::MERGER, path[a].dep, taken, other});
+        }
 
         auto depa_set = path[a].dep;                //Depression A MetaLabel
         auto depb_set = path[b].dep;                //Depression B MetaLabel
@@ -948,9 +1001,10 @@ void ConstructHierarchyAndVolumes(
   DepressionHierarchy<elev_t> &depressions,
   std::vector<Outlet<elev_t>> &outlets,
   const Array2D<elev_t>       &dem,
-  const Array2D<dh_label_t>   &label
+  const Array2D<dh_label_t>   &label,
+  std::vector<ChoiceByPosition<elev_t>> *by_position = nullptr
 ){
-  ConstructHierarchy<elev_t>(depressions, outlets);
+  ConstructHierarchy<elev_t>(depressions, outlets, by_position);
 
   Timer timer_volumes;
   timer_volumes.start();
@@ -972,12 +1026,13 @@ template<class elev_t, Topology topo>
 DepressionHierarchy<elev_t> GetDepressionHierarchy(
   const Array2D<elev_t> &dem,
   Array2D<dh_label_t>   &label,
-  Array2D<int8_t>       &flowdirs
+  Array2D<int8_t>       &flowdirs,
+  std::vector<ChoiceByPosition<elev_t>> *by_position = nullptr
 ){
   DepressionHierarchy<elev_t> depressions;
   std::vector<Outlet<elev_t>> outlets;
   FloodAndAssignDepressions<elev_t,topo>(dem, label, flowdirs, depressions, outlets);
-  ConstructHierarchyAndVolumes<elev_t>(depressions, outlets, dem, label);
+  ConstructHierarchyAndVolumes<elev_t>(depressions, outlets, dem, label, by_position);
   return depressions;
 }
 

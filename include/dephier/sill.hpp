@@ -47,6 +47,9 @@ struct Sill {
   cell_t out_cell;    //The cell it stands on when it crosses
   cell_t onto_cell;   //The cell of the depression beyond that it comes to first
 
+  //Whether the ground leaves the choice between two sills to position
+  bool ties_with(const Sill &o) const { return out_elev==o.out_elev && beyond_elev==o.beyond_elev; }
+
   friend bool operator<(const Sill &a, const Sill &b){
     if(a.out_elev   !=b.out_elev   ) return a.out_elev   <b.out_elev;
     if(a.beyond_elev!=b.beyond_elev) return a.beyond_elev<b.beyond_elev;

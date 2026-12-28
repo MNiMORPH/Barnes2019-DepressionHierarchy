@@ -44,6 +44,9 @@ struct FloodPlace {
   static FloodPlace reached      (const std::uint32_t cell, const elev_t from) { return {from, cell, Kind::REACHED}; }
   static FloodPlace exit_at      (const std::uint32_t cell, const elev_t elev) { return {elev, cell, Kind::EXIT}; }
 
+  //Whether the ground leaves the choice between two places of equal elevation to position
+  bool ties_with(const FloodPlace &o) const { return kind==o.kind && from==o.from; }
+
   //Among places of equal elevation, the queue (radix_heap.hpp) gives the greatest first
   bool operator<(const FloodPlace &o) const {
     if(kind!=o.kind) return kind<o.kind;
