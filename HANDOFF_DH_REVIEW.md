@@ -71,8 +71,11 @@ The paths in those two scripts were changed for this handoff, and they have not 
 At `58810f9` or its code: `ctest` 50 of 50, in Release and with assertions on; tiled and MPI equal to serial on Minneopa as measured
 and at 1 m; 30,000 small random maps turned by 180 degrees.
 
-At `c9d94bee` only, before the lists of tied choices were added to `ConstructHierarchy`: the full comparisons above, and
-Minneopa at 0.1 m. The seeds of the flood were put in another order just before that commit; the 377 comparisons are from before it.
+At `c9d94bee` only, before the lists of tied choices were added to `ConstructHierarchy`: the 1,560 runs of
+`hard.py`, and Minneopa at 0.1 m.
+
+Just before `c9d94bee`, by the same rules but with the seeds of the flood in another order: the 377 comparisons of `once.sh`, for
+stitch and MPI. (`FLAT_ORDER_REPORT.md` puts these at `c9d94bee`, which is not exact.)
 
 ## What has not been checked
 
@@ -104,8 +107,7 @@ plain prose, the outcome first. American English, no em-dashes.
 ## Where the author already looked
 
 Read this after your own pass. Most effort went into flats that seams cut, ties between sills, and rings of depressions. The author's
-own mistakes, each caught by a test or by Andy: a merge that sent one depression's water to the wrong neighbor when outlets of
-different depressions were put in one order; a claim that moving the pit changes nothing, which was false on `master`;
+own mistakes, found by tests, timing, or Andy: a claim that moving the pit changes nothing, which was false on `master`;
 an order of the seeds that made level ground 40 to 60% slower; and a count of tied sloping cells that was twice too high.
 The tests compare builds that share `sill.hpp`, `flood_order.hpp`, and `ConstructHierarchy`, so an error in those three would
 show in none of the comparisons between builds.
