@@ -1,8 +1,8 @@
 # Toward a release of the depression hierarchy: plan
 
-**STATUS: IN PROGRESS** (2026-12-28, branch `network-hierarchy`, code at `f80ac9d4`; local, not pushed)
+**STATUS: IN PROGRESS** toward version 1.1 (2026-12-28, branch `network-hierarchy`, code at `f80ac9d4`; local, not pushed)
 
-**The next action:** Andy answers the four decisions still open in part 1. Parts 2 to 4 do not wait for them, but for his word to start.
+**The next action:** Andy approves or changes the form of the cell lists (part 2h), and says which issues to close. Parts 2 to 4 do not wait for them, but for his word to start.
 
 ## Where it stands
 
@@ -28,29 +28,26 @@ as the 2019 manuscript's with notes of this work on top.
 
 - **The release provides everything that WTM needs**, and WTM is to take a parsimonious, well-reasoned depression hierarchy as its
   input, not have this one bent toward it. So the cell lists (below) are in this release.
-- **It is 2.0, and starts as a beta.** How far it breaks `v1.0`: the call is the same (`GetDepressionHierarchy(dem, label, flowdirs)`)
-  and a depression's record has the same 16 fields, so code written for `v1.0` compiles. What it gets back differs wherever
-  the ground ties (which depression owns level ground, pits of flat floors, the tree at tied sills), no depression is without
-  depth, and NaN ground and rasters that are not north-up are refused. The same input giving another answer is the larger
-  break for a code that results are published from: hence 2 and not 1.1. Upstream's `master` is 72 commits past `v1.0` with no
-  tag of its own.
+- **It is version 1.1.** Other results from the same input are not grounds for a major version: any reasonable patch changes
+  results, though this change is a large one. Code written for `v1.0` compiles as it is: the call is the same
+  (`GetDepressionHierarchy(dem, label, flowdirs)`) and a depression's record has the same 16 fields. What it gets back differs
+  wherever the ground ties (which depression owns level ground, pits of flat floors, the tree at tied sills), no depression is
+  without depth, and NaN ground and rasters that are not north-up are refused. The changelog says so. Upstream's `master` is
+  72 commits past `v1.0` with no tag of its own.
+- **Version 2.0 comes later** and takes what would break calling code. Its issues carry the milestone `2.0`.
+- **Stored water in the records (`water_vol`) is a question for Callaghan and Barnes**: issue 8, milestone 2.0. It stays as it is
+  in 1.1.
+- **The distributed build goes out as the two command-line programs that it is**, though that is not needed at once.
 - **The open issues are gone through before the release** (table below).
 - **Authors: Barnes, Callaghan, Wickert.** The history of the repository names no one else.
 
 **Still open:**
 
-1. **Stored water in the depression records.** A record holds two volumes: `dep_vol`, what the depression can hold, and
-   `water_vol`, what is in it now. The second has been there since `v1.0`. Nothing in this library reads or writes it;
-   Fill-Spill-Merge does, and WTM uses it in 114 places. Proposed: take it out of the record here. A hierarchy is then a
-   statement about the ground alone, the same for every state of the water, and a model keeps its water in a record of its
-   own that it derives from this one, as WTM already does for three other fields. Cost to WTM: one more field in its own
-   record.
-2. **The form of the cell lists**: each depression's cells in filling order, with groups of equal elevation marked. WTM
-   asked what form they take, and has not been answered.
+1. **The form of the cell lists**: proposed in part 2h, for Andy to approve.
+2. **Which issues to close, and which to give the milestone 2.0** (table below).
 3. **Where the release lives**: on the MNiMORPH fork alone, or also offered upstream. And which repository the DOI badge in
    the README belongs to.
-4. **The distributed build in this release**: as the two command-line programs that it is (`dephier_mpi.exe`,
-   `dephier_stitch.exe`), documented as such, with no interface for another program to call. The library of it is part 5.
+4. **A beta of 1.1 first?** It was said of 2.0.
 
 **The open issues, as read on 2026-12-28. Closing one needs Andy's word.**
 
@@ -60,8 +57,9 @@ as the 2019 manuscript's with notes of this work on top.
 | 3 | the same depression for every cell of a flat, however the map is cut | done: a flat is decided once (`tools/dh_drainage.hpp`), and labels equal serial in every comparison | close |
 | 4 | the replay of flats, rank by rank | obsolete: the replay is retired | close |
 | 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | do now: task 2g |
-| 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | decide during the beta; it changes results, so not after 2.0 |
+| 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 |
 | 7 | ties by the lower pit | a record of what was tried | close as not planned |
+| 8 | should a record hold the water that is in it (`water_vol`)? | asked of Callaghan and Barnes, 2026-12-28 | milestone 2.0 (set) |
 
 Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
 
@@ -78,7 +76,38 @@ Small, and each with a test. None changes a hierarchy.
 | e | The four notes with questions that the first authors left in `dephier.hpp` (lines 567, 665, 735, 896). Answer each or keep it, visibly. | they are open questions in a released header |
 | f | A raster build in double precision. The library is templated on the elevation type and every test uses `float`. | untested path |
 | g | Point the richdem submodule at upstream, which now has the fix that the fork was pinned for (issue 5). Then a fresh clone, and the whole suite. | removes a dependency on a personal fork |
-| h | The cell lists (decision 2), once their form is agreed. | WTM needs them |
+| h | The cell lists, once their form is approved (below). | WTM needs them |
+
+### 2h. The cell lists: proposed form
+
+**What WTM asked for:** for each depression, its cells in filling order, with the groups of equal elevation marked, so that it
+takes its lake levels from the hierarchy and stops deriving them again with a tolerance of its own.
+
+**Proposed: one function of the labels and the elevations, and nothing added to the flood.**
+
+    struct FillingOrder {
+      std::vector<flat_c_idx>   cell;        // every cell that is in a depression, once: leaf by leaf, each leaf from the lowest up
+      std::vector<std::size_t>  first;       // leaf d's cells are cell[first[d]] up to, not including, cell[first[d+1]]
+      std::vector<std::uint8_t> new_level;   // 1 where a cell is higher than the one before it in its leaf, and at a leaf's first cell
+    };
+    FillingOrder CellsInFillingOrder(labels, elevations, number of depressions);
+
+- **Order:** within a leaf by elevation, the lowest first. Cells of one elevation are a group, and within a group the order is by
+  position, north then west. A caller that floods a group as one level never sees the order inside it.
+- **Equal** means equal as numbers, which is the hierarchy's own test (0.0 and -0.0 are equal). No tolerance.
+- **Every cell of the leaf is in its list**, the slopes above its sill too. Cells that drain to the ocean past every depression are
+  in none.
+- **Merged depressions have no list of their own.** Their cells are those of their leaves, and their order is a merge of those
+  lists. WTM reads leaves only today.
+- **It replaces `NetworkDepression::my_cells`**, which names some cells twice (WTM drops the repeats) and is one small array for
+  each depression. The flood loses a line and each record a vector. `my_cells` is not in `v1.0`, so nothing released breaks.
+- **It works on any build**, raster, network, or tiled, because it reads only what all of them give: each cell's leaf and its
+  elevation. One sort, of all cells at once.
+- **Tests:** each cell once and in its own leaf; never descending; a mark exactly where the elevation rises; held to an
+  independent sort in `rules_check`; 0.0 and -0.0 in one group.
+
+What it costs WTM: its code that reads `my_cells` (6 places) reads the new arrays, and its own sort and its tolerance of
+1e-9 m go.
 
 ## 3. Tests to add or run
 
@@ -117,10 +146,11 @@ What WTM would need before it could take a parallel depression hierarchy as a de
 
 ## 6. WTM
 
-**Re-vendor now, at `f80ac9d4`.** The rules are final, the headers are reviewed, and WTM's run is test 3a: it is on the path to the
-release, not after it. It replaces `114326d`. What WTM will meet: `Sill` has `onto_cell`; the pit of a flat floor is its
-northernmost cell; flats go to the lower ground; an exit has no precedence; NaN ground is refused in a raster too. If decision 1
-is yes, WTM vendors once more for it. The cell lists cost WTM nothing until it uses them.
+**Re-vendor once, when the cell lists are in.** They replace `my_cells`, which WTM reads, so vendoring today would mean
+adapting twice. The rules are final and the headers are reviewed, so nothing else is expected to move. WTM's run is test 3a: it
+is on the path to the release, not after it. It replaces `114326d`. What WTM will meet: the cell lists in place of `my_cells`;
+`Sill` has `onto_cell`; the pit of a flat floor is its northernmost cell; flats go to the lower ground; an exit has no
+precedence; NaN ground is refused in a raster too. If WTM should start sooner, `f80ac9d4` is the commit, and it has all but the lists.
 
 **A dependency instead of a copy** (a git submodule at a release tag) is right once the release is tagged: from then on the
 interface holds still, and a copy only adds a step. That is the serial library, which is all that WTM calls today.
