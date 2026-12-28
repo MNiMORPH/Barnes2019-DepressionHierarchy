@@ -46,6 +46,19 @@ target_compile_features(canonical_test.exe PRIVATE cxx_std_20)
 target_compile_definitions(canonical_test.exe PRIVATE RICHDEM_NO_PROGRESS)
 add_test(NAME canonical COMMAND canonical_test.exe)
 
+# The hierarchy held to its rules by code that shares none with the library (tools/rules_check.py): every other test
+# compares builds that share the rules' code. Rasters and networks, with and without ties. Also without GDAL.
+add_executable(rules_check_dump.exe tools/rules_check_dump.cpp submodules/richdem/src/richdem.cpp)
+target_include_directories(rules_check_dump.exe PRIVATE include tools submodules/richdem/include)
+target_compile_features(rules_check_dump.exe PRIVATE cxx_std_20)
+target_compile_definitions(rules_check_dump.exe PRIVATE RICHDEM_NO_PROGRESS)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME rules_from_scratch
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/rules_check.py $<TARGET_FILE:rules_check_dump.exe>
+                   1 6000 free,levels,plain,zeros,net,biglevels,bigplain,bigzeros,bignet)
+endif()
+
 if(USE_GDAL AND GDAL_FOUND)
   add_executable(dephier.exe src/main.cpp)
   target_link_libraries(dephier.exe PRIVATE dephier richdem)
