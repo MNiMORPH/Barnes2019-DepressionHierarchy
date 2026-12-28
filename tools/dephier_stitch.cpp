@@ -301,7 +301,7 @@ int main(int argc, char **argv){
       if(c==OCEAN) return "OCEAN";
       if(c>=deps.size()) return "stale";               
       if(deps[c].pit_cell==dh::NO_VALUE) return "meta(no-pit)";
-      int px,py; full.iToxy(deps[c].pit_cell,px,py); std::ostringstream os;
+      const int px=deps[c].pit_cell%full.width(), py=deps[c].pit_cell/full.width(); std::ostringstream os;
       os<<"pit("<<px<<","<<py<<")"; return os.str();
     };
     const auto dump_chain = [&](const char *tag, const dh::DepressionHierarchy<float> &deps,
