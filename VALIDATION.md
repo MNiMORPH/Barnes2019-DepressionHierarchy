@@ -9,7 +9,7 @@ it stays right at scales the first can't reach.
 
 The distributed build gives the **bit-identical** serial depression hierarchy — same tree, down to
 the canonical signature (per-node `pit_elev`, `out_elev`, `cell_count`, `dep_vol`, the sill cell, and the leaf spilled into;
-see `tools/dh_canonical.hpp`). One exception is known: `DH_REVIEW_REPORT.md`, "Open: the numbering of the leaves can decide".
+see `tools/dh_canonical.hpp`).
 This is not a spot-check; it is an equivalence demonstration of the *entire* pipeline:
 
 - the leaf depression of every cell, tile by tile (`tools/dh_drainage.hpp`),

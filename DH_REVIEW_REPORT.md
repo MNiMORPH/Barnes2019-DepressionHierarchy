@@ -2,12 +2,10 @@
 
 **STATUS: COMPLETE** (2026-12-28, branch `network-hierarchy`; local, not pushed). Answers `HANDOFF_DH_REVIEW.md`.
 
-**The commit to vendor is now `53b0dd98`.** It replaces the tag `geographic-tie-rule` (`58810f9`), whose headers have the
-first two defects below. Two of the seven headers changed: `radix_heap.hpp` and `dephier.hpp`. On input without negative
-zero and without NaN, the hierarchy is the same as at the tag.
-
-**One finding is open and waits for Andy's decision:** in a rare case the tree depends on how the leaf depressions are
-numbered. See "Open: the numbering of the leaves can decide", below.
+**The commit to vendor is now `f80ac9d4`.** It replaces the tag `geographic-tie-rule` (`58810f9`), whose headers have the
+first two defects below. Three of the seven headers changed: `radix_heap.hpp`, `dephier.hpp`, and a comment in `sill.hpp`.
+On input without negative zero and without NaN, the hierarchy is the same as at the tag, but for the leaf named in one
+rare case: "Settled: the numbering of the leaves could decide", below.
 
 ## What now exists
 
@@ -18,9 +16,9 @@ numbered. See "Open: the numbering of the leaves can decide", below.
    counts, volumes, kinds of exit, and counts of ties to that.
 2. **The rules' code is right, as far as that check can see.** On 297,000 small maps (rasters and networks with exits; with
    no ties, and with ties everywhere), the library as tagged failed none.
-3. **Four defects that it and the larger runs found are fixed**, each with a test that fails without the fix.
-4. **The comparison of a tiled build with serial is stricter**, and all of it has run on this code. It found the open
-   finding.
+3. **The defects that it and the larger runs found are fixed**, each with a test that fails without the fix.
+4. **The comparison of a tiled build with serial is stricter**, and all of it has run on this code. It found a fifth
+   defect, in which the numbering of the leaves decided something. That is settled too.
 
 ## The defects, all fixed
 
@@ -31,37 +29,36 @@ numbered. See "Open: the numbering of the leaves can decide", below.
 | 3 | **NoData that is NaN.** The programs took such cells for land, because NaN equals nothing. `dephier.exe` then stopped for want of an ocean, or crashed. | programs, `tools/dh_read.hpp` | `fe787fe` |
 | 4 | **The comparison with serial.** It crashed on a map of 12 million cells (652,000 depressions): it called itself once for each level of the tree. And it did not compare the sill cell or the leaf that each depression spills into, which are what the rules for ties decide. | test harness, `tools/dh_canonical.hpp` | `14aca40` |
 
-## Open: the numbering of the leaves can decide
+## Settled: the numbering of the leaves could decide
 
-**What happens.** Where two outlets have the same sill in every key (level, ground beyond, rim cell, cell beyond),
-`ConstructHierarchy` puts them in the order of the labels of the leaves that they come from. Its comment says that this
-changes only the numbers of the merged depressions. In one case it changes more. When three or more full depressions
+**What happened.** Where two outlets have the same sill in every key (level, ground beyond, rim cell, cell beyond),
+`ConstructHierarchy` put them in the order of the labels of the leaves that they come from. Its comment said that this
+changed only the numbers of the merged depressions. In one case it changed more. When three or more full depressions
 spill in a ring, the second of the pair that merges goes back over the first one's sill, and the leaf that it is said to
 spill into (`geolink`) is the leaf that the first one's outlet came from. If two leaves of the first touch that rim cell
-alike, the label picks one. Serial numbers leaves by the elevation of their pits and the tiled builds number them tile by
-tile, so the two can differ.
+alike, the label picked one. Serial numbers leaves by the elevation of their pits and the tiled builds number them tile by
+tile, so the two could differ.
 
 **How often.** On the large map rounded to 0.1 m: 1 of 651,995 depressions. The sill is the cell in row 853, column 1991,
 at 68.3 m, and the two leaves have their pits in the next row, at columns 1989 and 1992. On the Minneopa DEM at any rounding, on the
-fixtures, and on the hard grids: none. The stitch and the MPI program both report that map as differing from serial now.
-Before the comparison held spill targets, they reported it as equal.
+fixtures, and on the hard grids: none. The stitch and the MPI program both reported that map as differing from serial,
+once the comparison held spill targets.
 
-**What it changes.** Which of two leaves of one depression, both already full, the spill is first sent into. Labels, sills,
+**What it changed.** Which of two leaves of one depression, both already full, the spill is first sent into. Labels, sills,
 sill cells, and volumes are the same. No effect on where water ends up is expected; that is not measured.
 
 **Shown to be the cause.** The same leaves and outlets, numbered in reverse, give the other tree (`build/handoff-checks/permute.cpp`
 on `big_dm.tif` there; that folder is not in git). With that last tie
 settled by anything that numbering cannot change, the two numberings give one tree.
 
-**Ways to settle it, for Andy:**
-
-1. *The cell that the water leaves, as one more key of position.* A sill would hold three cells: the rim cell, the cell
-   beyond, and the cell before. Then no two crossings are equal, and nothing is left for a label to decide. It keeps to
-   rule 4 and uses no pits. An outlet grows from 24 to 28 bytes, and `Sill` gets one more field, which WTM would see when
-   it vendors. Recommended.
-2. *The pit cell of the leaf, in that one comparison.* Two lines and no growth. A pit would decide something again, if
-   only which of two leaves of one full depression is named.
-3. *Leave it, and say so.* The comparison would then have to leave out `geolink` for such depressions.
+**Settled (Andy, 2026-12-28): the pit cell of the leaf.** "Because the three-way tie is so rare, it's hard for me to justify
+adding additional information around it. I would use the leaf's pit cell, and then, if the pit cells are also the same,
+document the exception and the fact that it can be based on the pit numbering." Between outlets that are equal in every key
+of the sill, the leaf with the lower pit cell comes first (`f80ac9d4`). This is the one place where a pit decides anything.
+**The exception that remains:** leaves with one and the same pit cell fall back to their labels. No flood here makes such
+leaves. A caller that builds a tree from leaves without pit cells gets one that can depend, in that rare case, on how it
+numbered them. The alternative that was not taken: the cell that the water leaves as a third cell in every sill, 4 bytes
+more for each outlet.
 
 ## What was run, on which code
 
@@ -79,16 +76,18 @@ On the tag (`58810f9`):
   directions, tree, and volumes match serial, by the comparison as it then was.
 - The thread sanitizer test (`mpi_thread_safety`): passes.
 
-On the fixed code:
+On the final code (`f80ac9d4`, with the pit cell settling equal outlets):
 
 - `ctest`, 53 of 53, in Release and with assertions on.
-- `rules_check`: 46,000 more maps, with zero and negative zero mixed in; none failing. The same maps fail the tagged
+- `rules_check`: 30,000 more maps, with zero and negative zero mixed in; none failing. Maps of that kind fail the tagged
   library 4,692 times in 6,000.
-- With the stricter comparison: `once.sh` 377 of 377 for stitch and for MPI; all 1,560 runs of `hard.py`; Minneopa as
-  measured, at 0.1 m, and at 1 m; the large map as it is. The large map rounded to 0.1 m differs in the one depression of
-  the open finding.
-- The build takes as long as before (`dephier_stats.exe` on Minneopa at 1 m, one thread, five runs each: 0.31 to 0.36 s
-  before, 0.31 to 0.33 s after).
+- With the stricter comparison, which holds sill cells and spill targets too: `once.sh` 377 of 377 for stitch and for MPI;
+  all 1,560 runs of `hard.py`; Minneopa as measured, at 0.1 m, and at 1 m; the large map as it is and rounded to 0.1 m,
+  in 4 tiles (stitch) and in 8 (MPI). All match serial.
+- The same leaves and outlets of the large rounded map, numbered in reverse: one tree.
+
+Before the pit cell was in, on `53b0dd98`: the build takes as long as it did at the tag (`dephier_stats.exe` on Minneopa at
+1 m, one thread, five runs each: 0.31 to 0.36 s at the tag, 0.31 to 0.33 s after). Not timed again since.
 
 ## Fragile, and left as it is
 
@@ -117,8 +116,8 @@ On the fixed code:
 
 ## Is it ready to be the final version?
 
-Nearly. Nothing in this review found the code doing anything other than what the four rules say, on input that the rules
-cover. One decision stands between this commit and the claim that every build gives one hierarchy: the open finding above.
-The rest is not in this code: WTM's run on it, and the decisions listed in
+The code is. Nothing in this review found it doing anything other than what the four rules say, on input that the rules
+cover, and with the pit cell settling the one tie that they left to a label, every build gives one hierarchy. What stands
+between this commit and a final version is not in this code: WTM's run on it, and the decisions listed in
 `HANDOFF_DH_REVIEW.md` under "Open, for Andy to decide" (the cell lists that WTM asked for, water out of the records,
 the changelog, the citation file, the merge).

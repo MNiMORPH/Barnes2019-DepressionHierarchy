@@ -2,10 +2,10 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-**The commit to vendor: `53b0dd98`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`,
+**The commit to vendor: `f80ac9d4`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`,
 `c7e31fb7`, `c9d94bee`, and `fbe39f56`, which is the tag `geographic-tie-rule`. Seven headers, as before. It gives the same
 hierarchy as `c9d94bee`, but where the ground has negative zero or NaN: see `DH_REVIEW_REPORT.md`, which also has one
-finding that is still open.
+case in which a pit cell now decides which leaf is named.
 
 **The rules.** Three come from the ground:
 
@@ -15,7 +15,9 @@ finding that is still open.
 3. An exit is ground at its own level, and has no precedence. A flat with lower ground beside it goes there.
 
 Where these do not decide, **position** does: the northernmost, and then the westernmost, at saddles and flats alike. At a saddle it is the rim cell, and then the cell just beyond it. It is a convention:
-between two sides that are the same, no rule about the ground can choose. The pits play no part. The code goes by cell number, so a caller must number its cells
+between two sides that are the same, no rule about the ground can choose. The pits play no part, with one exception
+since 2026-12-28: between outlets of two leaves that are equal in every key of the sill, the leaf with the lower pit cell
+comes first (`DH_REVIEW_REPORT.md`). The code goes by cell number, so a caller must number its cells
 from north to south, and then from west to east; WTM's `CellList::from_raster` does. The programs here refuse a raster that is not north-up.
 The rule holds when a map is cropped, extended, or tiled. It cannot hold through resampling or reprojection, which change
 the cells and so the ties.
