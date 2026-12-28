@@ -2,6 +2,31 @@ cmake_minimum_required (VERSION 3.9)
 
 project(dephier)
 
+# THE LIBRARY is headers alone: the target `dephier`. It needs RichDEM's headers, which whoever links it provides: this
+# repository's own copy when it is built by itself, and a project that takes this one in (add_subdirectory) its own.
+# dephier.hpp needs C++17; network_hierarchy.hpp and network_of_cells.hpp need C++20.
+add_library(dephier INTERFACE)
+target_include_directories(dephier INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_compile_features(dephier INTERFACE cxx_auto_type cxx_std_17)
+install(DIRECTORY include/dephier DESTINATION include)
+
+# THE PROGRAMS AND TESTS, with this repository's own RichDEM: built when this is the project being built, and not when
+# another project has taken it in for the headers, unless that project asks.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(DEPHIER_IS_TOP_LEVEL ON)
+else()
+  set(DEPHIER_IS_TOP_LEVEL OFF)
+endif()
+option(DEPHIER_BUILD_TOOLS "Build the depression hierarchy's programs and tests, with its own copy of RichDEM" ${DEPHIER_IS_TOP_LEVEL})
+if(NOT DEPHIER_BUILD_TOOLS)
+  return()
+endif()
+
+# Most programs and tests read rasters with GDAL. Without it (-DUSE_GDAL=OFF, or none found) the library's own tests are built.
+option(USE_GDAL "Build the programs and tests that read rasters with GDAL" ON)
+
 enable_testing()
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
@@ -11,10 +36,6 @@ find_package(GDAL)
 add_subdirectory(submodules/richdem EXCLUDE_FROM_ALL)
 
 include_directories(submodules)
-
-add_library(dephier INTERFACE)
-target_include_directories(dephier INTERFACE include/)
-target_compile_features(dephier INTERFACE cxx_auto_type cxx_std_17)
 
 # The hierarchy of a network of cells (network_hierarchy.hpp), its builders, and the order of the sills. Compiled
 # without GDAL, because a program that uses only the network path must not need it: hence richdem's own source and
@@ -38,6 +59,12 @@ target_include_directories(by_position_test.exe PRIVATE include submodules/richd
 target_compile_features(by_position_test.exe PRIVATE cxx_std_20)
 target_compile_definitions(by_position_test.exe PRIVATE RICHDEM_NO_PROGRESS)
 add_test(NAME by_position COMMAND by_position_test.exe)
+
+# Another project takes this one in with add_subdirectory, for the headers, and has a RichDEM of its own.
+add_test(NAME taken_in_by_another_project
+         COMMAND ${CMAKE_CTEST_COMMAND} --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tools/as_dependency ${CMAKE_CURRENT_BINARY_DIR}/as_dependency
+                 --build-generator ${CMAKE_GENERATOR} --test-command uses_it)
+set_tests_properties(taken_in_by_another_project PROPERTIES PASS_REGULAR_EXPRESSION "2 depressions, 5 cells in filling order")
 
 # The form in which a tiled build is compared with serial (tools/dh_canonical.hpp). Also without GDAL.
 add_executable(canonical_test.exe tools/canonical_test.cpp submodules/richdem/src/richdem.cpp)
