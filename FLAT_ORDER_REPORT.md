@@ -8,7 +8,7 @@
 hierarchy as `c9d94bee`, but where the ground has negative zero or NaN: see `DH_REVIEW_REPORT.md`, which also has one
 case in which a pit cell now decides which leaf is named.
 
-**The rules.** Three come from the ground:
+**The rules.** (They are stated in full in `RULES.md`.) Three come from the ground:
 
 1. Water goes to the lowest ground beside it.
 2. A flat is one place, both when a depression claims it and when water crosses it as a rim. The ground beyond a flat rim is

@@ -1,5 +1,10 @@
 # Enhancements (deferred, designed) — distributed DepressionHierarchy
 
+> **Read with what came after (2026-12-28).** Much below was written while flats were labeled by a replay of the serial flood
+> with a growing halo. That replay is retired: a flat is decided once, from the ground beside it (`RULES.md`,
+> `tools/dh_drainage.hpp`), and the tiled builds equal serial with no setting. So ENH-7 and ENH-8 are history, and the halo
+> cap of ENH-1 is gone; issues 1, 3, and 4 are closed. ENH-2 to ENH-6 and the research direction stand as written.
+
 Local tracker for designed-but-deferred work on the parallel/distributed DH build, so the
 plan stays on a linear path to completion. Each entry is written like a GitHub issue and can
 be posted to the MNiMORPH fork's tracker when wanted.
