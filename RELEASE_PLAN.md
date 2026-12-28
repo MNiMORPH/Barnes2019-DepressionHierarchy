@@ -142,8 +142,9 @@ library, in the volumes: each cell climbed the tree a step at a time to the depr
 | volumes, now | 0.1 | 0.5 | 2.7 |
 
 The flood itself still grows a little faster than the map (4 times the cells, 5 to 6 times the seconds), which is what memory
-that no longer fits the processor's cache does. The comparison programs were run again on the large map after the fix: see
-`DH_REVIEW_REPORT.md` when that is written up; at the time of writing it was running.
+that no longer fits the processor's cache does. After the fix the MPI program on that map, in 10 tiles, both builds and the comparison together: 145 s where it had
+taken 1,696 s, in 9.8 GB, and everything matches serial. So do the 377 comparisons of `once.sh` for stitch and for MPI,
+the 1,560 runs of `hard.py`, Minneopa at three roundings, and the 12-million-cell map as it is and rounded.
 
 ## 4. Documents
 
