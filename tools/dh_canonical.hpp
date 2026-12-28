@@ -49,48 +49,37 @@ static std::string quant(T v, int decimals){
   return os.str();
 }
 
-//Recursively emit the canonical signature of the subtree rooted at `node`.
-//Children (binary lchild/rchild plus ocean_linked) are canonicalized and sorted,
-//so sibling order and numbering never affect the result. `visited` counts nodes
-//reached, to assert full, acyclic coverage.
-template<class T>
-static std::string canon_node(
-  const DepressionHierarchy<T> &deps,
-  const dh_label_t node,
-  const int decimals,
-  std::vector<char> &seen,
-  std::size_t &visited
-){
-  seen.at(node) = 1;
-  visited++;
-
-  const auto &d = deps[node];
-
-  std::vector<std::string> kids;
-  if(d.lchild!=NO_VALUE) kids.push_back(canon_node(deps, d.lchild, decimals, seen, visited));
-  if(d.rchild!=NO_VALUE) kids.push_back(canon_node(deps, d.rchild, decimals, seen, visited));
-  for(const auto c: d.ocean_linked) kids.push_back(canon_node(deps, c, decimals, seen, visited));
-  std::sort(kids.begin(), kids.end());
-
-  std::ostringstream os;
-  os<<"("<<quant(d.pit_elev,decimals)
-    <<","<<quant(d.out_elev,decimals)
-    <<","<<d.cell_count
-    <<","<<quant(d.dep_vol,decimals);
-  for(const auto &k: kids)
-    os<<k;
-  os<<")";
-  return os.str();
+//64-bit FNV-1a, the same in every build of the program
+inline std::uint64_t fnv1a(const std::string &text){
+  std::uint64_t h = 1469598103934665603ULL;
+  for(const unsigned char ch: text){ h ^= ch; h *= 1099511628211ULL; }
+  return h;
 }
 
-//ID-independent canonical signature of the whole hierarchy. Roots are nodes that
-//are never referenced as a child (the ocean is one). The forest signature is the
-//sorted concatenation of the roots' subtree signatures. Throws if traversal does
-//not reach every node exactly once (a cycle or a multi-parent node -- a
-//malformed hierarchy).
+//ID-independent canonical signature of the whole hierarchy.
+//
+//A node's signature is a hash of what the node is and of its children's signatures,
+//sorted: so neither the numbering nor which child is the left one affects it. What a node
+//is: its pit and sill elevations, its cells and volume, the cell of its sill, and the leaf
+//that it spills into, named by that leaf's pit cell. The last two are what the rules for
+//ties decide (dephier/sill.hpp), and cells are numbered alike in every build.
+//
+//Children are the binary lchild/rchild plus ocean_linked. Roots are nodes that are never
+//referenced as a child (the ocean is one). The result is the sorted list of the roots'
+//signatures. Throws if the traversal does not reach every node exactly once (a cycle or a
+//node with two parents: a malformed hierarchy).
+//
+//No recursion: a hierarchy can be hundreds of thousands of depressions deep, where each
+//spills into the next, and one call for each would overflow the stack.
 template<class T>
 std::string canonicalize(const DepressionHierarchy<T> &deps, int decimals=4){
   const std::size_t N = deps.size();
+  const auto malformed = [&](const std::size_t reached){
+    std::ostringstream os;
+    os<<"canonicalize: traversal reached "<<reached<<" of "<<N
+      <<" nodes (malformed hierarchy: cycle or multi-parent node)";
+    return std::runtime_error(os.str());
+  };
 
   //Mark which nodes are referenced as a child of some other node.
   std::vector<char> is_child(N, 0);
@@ -101,24 +90,66 @@ std::string canonicalize(const DepressionHierarchy<T> &deps, int decimals=4){
     for(const auto c: d.ocean_linked) is_child.at(c) = 1;
   }
 
-  std::vector<char> seen(N, 0);
+  const auto children_of = [&](const dh_label_t node, const auto &f){
+    const auto &d = deps[node];
+    if(d.lchild!=NO_VALUE) f(d.lchild);
+    if(d.rchild!=NO_VALUE) f(d.rchild);
+    for(const auto c: d.ocean_linked) f(c);
+  };
+
+  std::vector<std::uint64_t> sig(N, 0);
+  std::vector<char> seen(N, 0);   //1: its children are on the stack. 2: it has its signature.
   std::size_t visited = 0;
-  std::vector<std::string> roots;
-  for(std::size_t i=0;i<N;i++)
-    if(!is_child[i])
-      roots.push_back(canon_node(deps, static_cast<dh_label_t>(i), decimals, seen, visited));
+  std::vector<dh_label_t> stack;
+  std::vector<std::uint64_t> kids;
+  std::vector<std::uint64_t> roots;
+  for(std::size_t root=0;root<N;root++){
+    if(is_child[root])
+      continue;
+    stack.push_back(static_cast<dh_label_t>(root));
+    while(!stack.empty()){
+      const auto node = stack.back();
+      if(seen.at(node)==0){
+        seen[node] = 1;
+        visited++;
+        children_of(node, [&](const dh_label_t c){
+          if(seen.at(c)!=0) throw malformed(visited);
+          stack.push_back(c);
+        });
+        continue;
+      }
+      stack.pop_back();
+      if(seen[node]==2)           //Twice among one node's children
+        throw malformed(visited);
+      seen[node] = 2;
+
+      const auto &d = deps[node];
+      kids.clear();
+      children_of(node, [&](const dh_label_t c){ kids.push_back(sig[c]); });
+      std::sort(kids.begin(), kids.end());
+
+      std::ostringstream os;
+      os<<"("<<quant(d.pit_elev,decimals)
+        <<","<<quant(d.out_elev,decimals)
+        <<","<<d.cell_count
+        <<","<<quant(d.dep_vol,decimals)
+        <<","<<d.out_cell
+        <<","<<(d.geolink==NO_VALUE ? NO_VALUE : deps.at(d.geolink).pit_cell);
+      for(const auto k: kids)
+        os<<","<<k;
+      os<<")";
+      sig[node] = fnv1a(os.str());
+    }
+    roots.push_back(sig[root]);
+  }
   std::sort(roots.begin(), roots.end());
 
-  if(visited!=N){
-    std::ostringstream os;
-    os<<"canonicalize: traversal reached "<<visited<<" of "<<N
-      <<" nodes (malformed hierarchy: cycle or multi-parent node)";
-    throw std::runtime_error(os.str());
-  }
+  if(visited!=N)
+    throw malformed(visited);
 
   std::ostringstream os;
-  for(const auto &r: roots)
-    os<<r;
+  for(const auto r: roots)
+    os<<r<<";";
   return os.str();
 }
 

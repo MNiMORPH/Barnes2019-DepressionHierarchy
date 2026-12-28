@@ -39,6 +39,13 @@ target_compile_features(by_position_test.exe PRIVATE cxx_std_20)
 target_compile_definitions(by_position_test.exe PRIVATE RICHDEM_NO_PROGRESS)
 add_test(NAME by_position COMMAND by_position_test.exe)
 
+# The form in which a tiled build is compared with serial (tools/dh_canonical.hpp). Also without GDAL.
+add_executable(canonical_test.exe tools/canonical_test.cpp submodules/richdem/src/richdem.cpp)
+target_include_directories(canonical_test.exe PRIVATE include submodules/richdem/include)
+target_compile_features(canonical_test.exe PRIVATE cxx_std_20)
+target_compile_definitions(canonical_test.exe PRIVATE RICHDEM_NO_PROGRESS)
+add_test(NAME canonical COMMAND canonical_test.exe)
+
 if(USE_GDAL AND GDAL_FOUND)
   add_executable(dephier.exe src/main.cpp)
   target_link_libraries(dephier.exe PRIVATE dephier richdem)
