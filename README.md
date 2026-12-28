@@ -93,6 +93,17 @@ following output files:
 
  * `temp/out-label.tif`: A file showing the depression hierarchy leaf label of each cell in the DEM
  * `temp/out-graph.csv`: A CSV file showing the topological relationships of the depression hierarchy's depressions
+ * `temp/out-by-position.tif`: Where the ground ties, so that position decided. 0: the ground decided. 1: a sloping cell
+   with equal lowest neighbors. 2: a flat with equal ways off it. 3: the sill of a leaf depression with another as good.
+   4: the same for a merged depression. NoData (255): ocean.
+ * `temp/out-by-position-sills.csv`: A point for each choice between sills: the one taken and the next as good, with the
+   depressions that they lead to
+
+The program also prints how many choices position decided. Only choices between different depressions count. Many of them
+mean that the elevations are too coarse to tell where the water goes.
+
+The DEM must be north-up: rows from north to south, columns from west to east. Others are refused; `gdalwarp` writes a
+north-up copy.
 
 `<Ocean Level>` is the elevation of the ocean within the dataset All cells having this elevation are considered to be part of the ocean.
 
@@ -120,8 +131,9 @@ hierarchy that `GetDepressionHierarchy` gives it. Header-only, C++20, no GDAL.
 
 Which way does a full depression spill when several sills tie? In every build here
 (raster, network, tiled, and MPI), over the one with the lowest ground beyond it,
-and a flat rim counts as one place. If that ties too, the cell farther north, and then farther west: a
-convention, which `dephier_ties.exe` counts the uses of. The rule is defined once, in `include/dephier/sill.hpp`.
+and a flat rim counts as one place. If that ties too, the northernmost, and then the westernmost: a
+convention, whose uses `dephier.exe` and `dephier_ties.exe` count and map. The rule is defined once, in
+`include/dephier/sill.hpp`. A network's cells must be numbered from north to south, and then from west to east.
 
 Distributed (parallel) build — worked example: Corsica
 ======================================================

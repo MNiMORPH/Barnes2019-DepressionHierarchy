@@ -82,7 +82,7 @@ tree/labels for the affected cases, so they're yours to bless.
    (299.762634 m) on others, in WTM's copy of this code. Rules #1 and #3 make the choice repeatable but leave it to
    position; it could send the water toward the higher side.
    **The rule:** a full depression spills over its lowest sill; of equals, over the one with the lowest ground beyond;
-   of equals again, over the rim cell with the lower number, and then toward the cell just beyond with the lower number
+   of equals again, over the northernmost rim cell and then the westernmost, and then toward the cell just beyond by the same rule
    (2026-12-28; it no longer compares pit cells). A flat rim counts as one place: the ground beyond it is the lowest beside the
    flat, however wide it is (2026-12-27). Two consequences for the code:
    - *An outlet has a direction.* What lies beyond a sill depends on the side the water comes from, so the table keeps
@@ -94,7 +94,7 @@ tree/labels for the affected cases, so they're yours to bless.
    **Effect (measured, before flat rims counted as one place):** 3 of 28 fixtures change their tree (`kerry_test1`, `kerry_test4`, `kerry_test5`). The tiled and
    MPI builds with the flat replay still equal serial on all 146 fixture and split combinations.
    **Choices to confirm:** (a) the ground beyond is compared by *elevation*, not slope, so a diagonal neighbor is not
-   discounted for its distance; (b) the keys after it are positional (cell numbers in row-major order).
+   discounted for its distance; (b) the keys after it are positional (north, then west). `dephier.exe` counts and maps where they were needed.
 
 5. **Among cells of equal elevation, those that the flood has reached come first, from the lowest ground up**
    (`include/dephier/flood_order.hpp`; 2026-12-26 and 27). Supersedes the order of #2; the sort stays.

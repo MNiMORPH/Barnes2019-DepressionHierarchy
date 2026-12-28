@@ -2,8 +2,8 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-**The commit to vendor: `c9d94bee`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`, and
-`c7e31fb7`. Seven headers, as before.
+**The commit to vendor: `fbe39f56`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`,
+`c7e31fb7`, and `c9d94bee`. Seven headers, as before. It gives the same hierarchy as `c9d94bee`.
 
 **The rules.** Three come from the ground:
 
@@ -12,15 +12,30 @@
    the lowest ground beside the flat.
 3. An exit is ground at its own level, and has no precedence. A flat with lower ground beside it goes there.
 
-Where these do not decide, **position** does: the lower cell number, at saddles and flats alike. In row-major order that is the
-cell farther north, and then farther west. At a saddle it is the rim cell, and then the cell just beyond it. It is a convention:
-between two sides that are the same, no rule about the ground can choose. The pits play no part.
+Where these do not decide, **position** does: the northernmost, and then the westernmost, at saddles and flats alike. At a saddle it is the rim cell, and then the cell just beyond it. It is a convention:
+between two sides that are the same, no rule about the ground can choose. The pits play no part. The code goes by cell number, so a caller must number its cells
+from north to south, and then from west to east; WTM's `CellList::from_raster` does. The programs here refuse a raster that is not north-up.
+The rule holds when a map is cropped, extended, or tiled. It cannot hold through resampling or reprojection, which change
+the cells and so the ties.
 
-`dephier_ties.exe <DEM> <ocean level>` counts how often position decided. On the Minneopa DEM (925,955 cells): no saddle of a
-leaf depression, no flat, and 75 of 892,341 sloping cells. With elevations rounded to 1 m: 1,337 of 3,297 saddles, 5,003 of
-24,109 flats, and 32,379 of 476,077 sloping cells. Two other ways to decide were looked at: the lower pit (issue 7, tried and
+**Where position decided** is counted and mapped by `dephier.exe` and `dephier_ties.exe <DEM> <ocean level> [prefix]`
+(`tools/dh_by_position.hpp`). A caller of the library gets the choices between sills from the last argument of
+`ConstructHierarchy`. On the Minneopa DEM (925,955 cells), as it is and with rounded elevations:
+
+| decided by position | as it is | to 0.1 m | to 1 m |
+|---|---|---|---|
+| ways out of leaf depressions | 0 of 15,076 | 620 of 10,611 | 1,337 of 3,297 |
+| ways out of merged depressions | 0 of 6,509 | 491 of 3,880 | 319 of 576 |
+| which of a ring merge first | 0 | 1 | 1 |
+| flats | 0 of 15,115 | 940 of 22,996 | 5,003 of 24,109 |
+| sloping cells | 37 of 892,341 | 9,864 of 859,792 | 18,170 of 476,077 |
+
+Earlier counts of sloping cells (75 and 32,379) were too high. They left out that, of equally low neighbors, the one that the
+flood reached from lower ground comes first. That none is missed is tested by turning 30,000 maps by 180 degrees, which reverses
+position: every change starts at a marked place, and the 23,232 maps with none keep their hierarchy. Two other ways to decide were looked at: the lower pit (issue 7, tried and
 not adopted), and more than two links at a node.
 
+Checked at `fbe39f56`, with the tools after it: `ctest` 50 of 50, with assertions on as well; tiled and MPI equal to serial on the Minneopa DEM.
 Checked at `c9d94bee`: `ctest` 45 of 45, with assertions on as well; tiled and MPI equal to serial on every fixture, on 780 runs of
 hard grids, and on the Minneopa DEM as it is and rounded; sills and volumes as in WTM's old code on 36 of its 37 fixtures.
 What changes for WTM: `Sill` has one more field, `onto_cell`; the pit of a flat floor is its lowest-numbered cell, not its
