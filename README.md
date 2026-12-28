@@ -3,8 +3,25 @@
 Depression Hierarchies
 ======================
 
+A depression hierarchy is the tree of the closed depressions of a landscape: each depression with the cells that drain to it,
+the sill over which it spills, the volume it holds, and the depression that it merges with or spills into when it is full.
+This repository computes one, in C++, as a header-only library:
+
+ * **of a raster** (`GetDepressionHierarchy`, in `include/dephier/dephier.hpp`), as in the manuscript below;
+ * **of any network of cells**, with exits where water leaves and cells of different areas (`GetNetworkDepressionHierarchy`): see
+   "Depression hierarchy of a network of cells";
+ * **of a raster cut into tiles**, on one machine or over MPI, with the result of the serial build: see "Distributed (parallel)
+   build". These two are programs, and not yet a library to call.
+
+Where elevations tie, the hierarchy follows stated rules, the same in every build: [`RULES.md`](RULES.md). The programs count and
+map where the last of them, a convention, was needed. What has changed since version 1.0 is in [`CHANGELOG.md`](CHANGELOG.md).
+To cite it: [`CITATION.cff`](CITATION.cff).
+
+The manuscript this began with
+------------------------------
+
 **Title of Manuscript**:
- * Computing water flow through complex landscapes, Part 2: Finding hierarchies in depressions and morphological segmentations (doi: [10.5194/esurf-2019-34](https://doi.org/10.5194/esurf-2019-34))
+ * Computing water flow through complex landscapes, Part 2: Finding hierarchies in depressions and morphological segmentations (doi: [10.5194/esurf-8-431-2020](https://doi.org/10.5194/esurf-8-431-2020); as a discussion paper, [10.5194/esurf-2019-34](https://doi.org/10.5194/esurf-2019-34))
 
 **Previous Manuscripts**:
  * Computing water flow through complex landscapes – Part 1: Incorporating depressions in flow routing using FlowFill (doi: [10.5194/esurf-7-737-2019](https://doi.org/10.5194/esurf-7-737-2019))
@@ -81,6 +98,11 @@ Afterwards, compile:
     # -DUSE_GDAL is optional
     cmake -DCMAKE_BUILD_TYPE=Release -DUSE_GDAL=On ..
     make -j 4 #Set to number of CPUs for a faster compilation
+
+Run the tests with `ctest` in that folder, or build and test in one step with `./run_tests.sh` from the top of the repository.
+
+To use the library in another CMake project, take this repository in with `add_subdirectory` and link the target `dephier`.
+Only the headers come with it; the project provides RichDEM.
 
 Run with:
 
@@ -176,8 +198,7 @@ The result does not depend on the tiling, and there is no setting to choose.
 
 **Ties are not settled as in the original Depression Hierarchy.** Where the ground is level or sills are equally high, the
 original took whichever cell its sweep came to first. Here the ground decides, by rules that give one answer however the
-map is swept or cut: `include/dephier/flood_order.hpp` for flats, `include/dephier/sill.hpp` for sills. On ground
-without ties nothing changes.
+map is swept or cut: [`RULES.md`](RULES.md). On ground without ties nothing changes.
 
 How the build is validated at *every* scale — bit-identity against serial where serial
 can run, and split-invariance where it can't — is written up in `VALIDATION.md`. Time and
