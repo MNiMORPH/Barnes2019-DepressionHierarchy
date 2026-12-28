@@ -2,7 +2,7 @@
 
 **STATUS: IN PROGRESS** toward version 1.1 (2026-12-28, branch `network-hierarchy`, code at `0a3796da`; local, not pushed)
 
-**The next action:** Andy says which issues to close, and whether to start parts 2 to 4. Parts 2 to 4 do not wait for them, but for his word to start.
+**The next action:** the result of test 3d; then Andy's decisions in part 1, and his word for WTM's trial (3a) and for the release itself (part 7). Parts 2 to 4 do not wait for them, but for his word to start.
 
 ## Where it stands
 
@@ -43,39 +43,41 @@ as the 2019 manuscript's with notes of this work on top.
 
 **Still open:**
 
-1. **Which issues to close, and which to give the milestone 2.0** (table below).
-2. **Where the release lives**: on the MNiMORPH fork alone, or also offered upstream. And which repository the DOI badge in
+1. **Where the release lives**: on the MNiMORPH fork alone, or also offered upstream. And which repository the DOI badge in
    the README belongs to.
-3. **A beta of 1.1 first?** It was said of 2.0.
+2. **A beta of 1.1 first?** It was said of 2.0.
+3. **Do the handoffs and their reports move to `archive/`?**
+4. **An issue for 2.0: the network's core apart from the raster front end** (from WTM's notes), so that a caller on a network needs no RichDEM.
 
-**The open issues, as read on 2026-12-28. Closing one needs Andy's word.**
+**The issues, as of 2026-12-28.**
 
 | issue | what it asks | state | proposed |
 |---|---|---|---|
-| 1 | flow directions on flats, distributed, in memory that goes with the boundary | done since July, by the record in `ENHANCEMENTS.md` (ENH-1); the issue's text still says deferred | close |
-| 3 | the same depression for every cell of a flat, however the map is cut | done: a flat is decided once (`tools/dh_drainage.hpp`), and labels equal serial in every comparison | close |
-| 4 | the replay of flats, rank by rank | obsolete: the replay is retired | close |
-| 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | do now: task 2g |
-| 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 |
-| 7 | ties by the lower pit | a record of what was tried | close as not planned |
+| 1 | flow directions on flats, distributed, in memory that goes with the boundary | done since July, by the record in `ENHANCEMENTS.md` (ENH-1) | **closed** 2026-12-28 |
+| 3 | the same depression for every cell of a flat, however the map is cut | done: a flat is decided once (`tools/dh_drainage.hpp`) | **closed** |
+| 4 | the replay of flats, rank by rank | obsolete: the replay is retired | **closed** |
+| 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | done locally (task 2g); close once pushed |
+| 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 (**set**) |
+| 7 | ties by the lower pit | a record of what was tried | **closed** as not planned |
 | 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name; Andy will bring it to the others | milestone 2.0 (set) |
 
 Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
 
 ## 2. Code to firm up
 
-Small, and each with a test. None changes a hierarchy.
+Each with a test that failed first. None changes a hierarchy.
 
-| | task | why |
+| | task | state |
 |---|---|---|
-| a | A label that is not allowed is thrown from inside a parallel loop (`dephier.hpp`), which ends the program. Count and throw after the loop, as NaN is now. | a caller cannot catch it |
-| b | The shift in `radix_heap.hpp` that the undefined-behavior sanitizer reports. | so the whole suite can run under the sanitizers with no known exception |
-| c | `CMakeLists.txt`: a project version; `USE_GDAL` declared here and not only inside richdem's file; install rules for the headers (now only three programs are installed). | what a dependent project needs |
-| d | `run_tests.sh` calls `./a.out` on each fixture and checks nothing. Remove it, or make it run `ctest`. | it reads as the way to test |
-| e | The four notes with questions that the first authors left in `dephier.hpp` (lines 567, 665, 735, 896). Answer each or keep it, visibly. | they are open questions in a released header |
-| f | A raster build in double precision. The library is templated on the elevation type and every test uses `float`. | untested path |
-| g | Point the richdem submodule at upstream, which now has the fix that the fork was pinned for (issue 5). Then a fresh clone, and the whole suite. | removes a dependency on a personal fork |
-| h | The cell lists (below). **Done.** | WTM needs them |
+| a | A label that is not allowed was thrown from inside a parallel loop, which ended the program. | **done** (`d2ec5b7`): refused after the loop, and a caller can catch it |
+| b | The shift in `radix_heap.hpp` that the undefined-behavior sanitizer reported. | **done** (`a1726a2`) |
+| c | `CMakeLists.txt` for a dependent project. | **done** (`2969579`): with `add_subdirectory` another project gets the headers alone and brings its own RichDEM; `USE_GDAL` is declared here; the headers are installed. A test configures and builds such a project. **Not done: the version number**, which waits for Andy's word |
+| d | `run_tests.sh` called `./a.out` and checked nothing. | **done** (`dcdd97f` and before): it builds and runs `ctest` |
+| e | The four notes with questions that the first authors left in `dephier.hpp`. | **left as they are**: they are the authors' own, and theirs to answer or remove |
+| f | A raster build in double precision. | **done**: the same hierarchy as in single, on 29 maps |
+| g | RichDEM from upstream (issue 5). | **done locally** (`42fa660`): the submodule is at upstream's `f75510f`. Upstream had changed `Array2D::iToxy`; the two calls here are gone, so the headers build with both. A fresh clone fetches it. Issue 5 can be closed once this is pushed |
+| h | The cell lists (below). | **done** |
+| i | From WTM's notes: a check that a network's cells are numbered by position. | **done** (`edd1bc0`): `NumberedNorthThenWest` |
 
 ### 2h. The cell lists: done (`0a3796da`)
 
@@ -110,27 +112,36 @@ What it costs WTM: its code that reads `my_cells` (6 places) reads the new array
 
 | | test | state |
 |---|---|---|
-| a | **WTM on these headers**: its own fixtures, with exits at the catchment boundary, and Fill-Spill-Merge. | not run; the one check by code that the DH work did not write. See part 6 |
-| b | The whole suite under the address and undefined-behavior sanitizers, GDAL programs included. | only the library tests so far |
-| c | The thread sanitizer test again, on the final code. | passed at the tag |
-| d | A map of about 100 million cells on this machine (46 GB; 12 million cells took 1.7 GB with both builds held): tiled against serial, and the same tree at two tilings. | not run |
-| e | More than one node, on Agate, at a size that serial cannot hold: the same tree at two tilings. | needs Andy's word |
-| f | Real MPI in `ctest` on fixtures with ties (now two tests, on a map with none). | to add |
-| g | Continuous integration: the 5 library tests and the GDAL suite on each push. There is no `.github` folder. | to add; acts once pushed |
-| h | Another compiler. Only g++ 13.3 is installed here. | needs clang, or CI |
-| i | `dephier_paper_tests.exe` on the paper's inputs: does it still do what the manuscript says? | not run since the rules changed |
-| j | `rules_check` on 300,000 maps of every kind, as a script to run before a release (the test in `ctest` runs 6,000). | run by hand in the review; to script |
+| a | **WTM on this code**: its own fixtures, with exits at the catchment boundary, and Fill-Spill-Merge. | not run; Andy's to start. See part 6 |
+| b | The whole suite under the address and undefined-behavior sanitizers, GDAL programs and real MPI included. | **done**: 59 of 59, nothing reported |
+| c | The thread sanitizer on the final code. | **done**: the test passes, and four maps with flats cut by seams, in up to 13 tiles, show no race |
+| d | A map of 100 million cells on this machine: tiled against serial. | **running** when this was written; see below |
+| e | More than one node, on Agate, at a size that serial cannot hold. | needs Andy's word |
+| f | Real MPI in `ctest` on fixtures with ties. | **done**: five tests, in 2 to 5 processes |
+| g | Continuous integration. | **written** (`.github/workflows/tests.yml`): with GDAL and MPI, and without GDAL. Not yet run: it acts once pushed |
+| h | Another compiler. Only g++ 13.3 is installed here. | open; the CI runner's compiler will be a second |
+| i | `dephier_paper_tests.exe`. | it runs to the end on the Corsica example and writes its four files. Whether its numbers are the manuscript's was not checked: the manuscript's inputs are not here |
+| j | `rules_check` on 300,000 maps, as a script. | **done**: `tools/before_release.sh`. 59 of 59 tests, and 0 of 281,125 maps fail (the rest had no way out for their water and were refused) |
+
+Also run on the final code, with RichDEM from upstream: the 377 comparisons of `once.sh` for stitch and for MPI, the 1,560
+runs of `hard.py`, Minneopa at three roundings, and the 12-million-cell map as it is and rounded. All match serial, sill cells
+and spill targets included. `ctest` is now 59 tests, in Release, with assertions on, and from a fresh clone.
+
+**3d, the map of 100 million cells** (10,000 by 10,000, synthetic, rounded to 0.1 m, 10 tiles): after 13 minutes the MPI
+program was still at work, at 7.4 GB, where 12 million cells had taken about 25 s. So something in it grows faster than the
+map does. Not yet known what: the smoother ground of the larger map has wider flats, and the flow directions on flats take a
+round of exchanges for each cell of a flat's width. To be measured when the run ends.
 
 ## 4. Documents
 
-| | task |
-|---|---|
-| a | `CHANGELOG.md`, with what breaks against `v1.0`: `Outlet` and `Sill`; ties; pits of flat floors; the refusal of NaN and of rasters that are not north-up. |
-| b | `CITATION.cff`. |
-| c | `README.md` re-led: what this is now (raster, network, tiled), the four rules in one place, the by-position outputs, and the manuscript as its origin. It still opens as the 2019 paper's repository. |
-| d | One page that states the rules, to cite from code and reports. They are now at the top of `FLAT_ORDER_REPORT.md`, under a title about something else. |
-| e | What is stale: `BENCHMARKS.md` (5 mentions of the replay), `ENHANCEMENTS.md` (22), `RICHARD_REVIEW_NOTES.md` (4). Reframe, or move to `archive/` with the three handoffs and their reports. |
-| f | A note for whoever moves from `v1.0`: what to change in calling code, and that hierarchies differ where the ground ties. |
+| | task | state |
+|---|---|---|
+| a | `CHANGELOG.md` | **done**: added, changed, refused, fixed, and "Moving from 1.0" |
+| b | `CITATION.cff` | **done**: the three authors and the article of 2020 (doi 10.5194/esurf-8-431-2020, checked at doi.org). No version in it yet |
+| c | `README.md` re-led | **done**: what the repository computes now, then the manuscript as where it began |
+| d | One page that states the rules | **done**: `RULES.md` |
+| e | What is stale | `BENCHMARKS.md` was already reframed. `ENHANCEMENTS.md` has a note at its top on what the retired replay makes history. **Open, for Andy:** whether the handoffs and their reports move to `archive/` |
+| f | A note for whoever moves from `v1.0` | **done**, in the changelog |
 
 ## 5. After this release: the distributed build as a library
 
@@ -143,14 +154,18 @@ What WTM would need before it could take a parallel depression hierarchy as a de
 
 ## 6. WTM
 
-**Re-vendor now, at `0a3796da`: eight headers.** The cell lists are in, the rules are final, and the headers are reviewed, so nothing
-that WTM calls is expected to move before 1.1. WTM's run is test 3a: it
-is on the path to the release, not after it. It replaces `114326d`. What WTM will meet: the cell lists in place of `my_cells`;
-`Sill` has `onto_cell`; the pit of a flat floor is its northernmost cell; flats go to the lower ground; an exit has no
-precedence; NaN ground is refused in a raster too.
+**WTM will use this repository directly, and not a copy of its headers** (Andy, 2026-12-28). What that needed here is in: another
+project can take this one in with `add_subdirectory` and gets the headers alone, with its own RichDEM (task 2c, and a test of
+it). The headers build against the RichDEM that WTM has now and against upstream's. The headers as of `edd1bc05`.
 
-**A dependency instead of a copy** (a git submodule at a release tag) is right once the release is tagged: from then on the
-interface holds still, and a copy only adds a step. That is the serial library, which is all that WTM calls today.
+**WTM's notes on this repository** are in `HANDOFF_WTM_REVIEW_2026-12-28.md`. Taken up: a check of the numbering
+(`NumberedNorthThenWest`), one RichDEM for a parent project, and the order of a merged depression's cells stated in
+`filling_order.hpp`. For version 2.0, and Andy's to decide: `water_vol` out of the record (issue 8; WTM is for it), and the
+network's core split from the raster front end, so that a caller on a network needs no RichDEM at all. WTM asks for no split
+of flats and no tolerance, and does not need the tiled build at its present sizes.
+
+**WTM's run on this code is test 3a.** Its session proposes a trial on a branch of its own before the tag, not merged. Andy has
+not said to start it, and this session does not write to WTM.
 
 **The parallel build as a dependency** is part 5: a later release.
 
