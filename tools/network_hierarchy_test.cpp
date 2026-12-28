@@ -723,9 +723,7 @@ TEST_CASE("G. A caller's own fields travel with the records"){
 
 // A map in rows of one-digit elevations; '~' is ocean, at `sea`. As a raster and as a network, which must agree.
 struct Labeled { std::vector<dh::Depression<float>> deps; Labels label; int nx; };
-static Labeled flood_map(const std::vector<std::string> &rows, const float sea=0){
-  Raster r; r.name="map"; r.nx=(int)rows[0].size(); r.ny=(int)rows.size();
-  for(const auto &row : rows) for(const char ch : row){ r.sea.push_back(ch=='~'); r.z.push_back(ch=='~' ? sea : (float)(ch-'0')); }
+static Labeled flood_raster(const Raster &r){
   std::size_t merged=0, through=0;
   raster_as_network<rd::Topology::D8>(r, merged, through);
   rd::Array2D<float>          dem  (r.nx, r.ny);
@@ -735,6 +733,11 @@ static Labeled flood_map(const std::vector<std::string> &rows, const float sea=0
   Labeled out{dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd), {}, r.nx};
   for(unsigned i=0;i<dem.size();i++) out.label.push_back(label(i));
   return out;
+}
+static Labeled flood_map(const std::vector<std::string> &rows, const float sea=0){
+  Raster r; r.name="map"; r.nx=(int)rows[0].size(); r.ny=(int)rows.size();
+  for(const auto &row : rows) for(const char ch : row){ r.sea.push_back(ch=='~'); r.z.push_back(ch=='~' ? sea : (float)(ch-'0')); }
+  return flood_raster(r);
 }
 
 // Each way that a map can be turned and mirrored, so that a choice by position cannot pass
@@ -810,6 +813,19 @@ TEST_CASE("H. Land at the level of the sea beside it"){
       REQUIRE(h.deps.size()==2);
       CHECK(std::count(h.label.begin(), h.label.end(), 1u)==5);
     }
+  }
+}
+
+TEST_CASE("H. Negative zero is zero: a flat of both is one flat"){
+  // Rounding gives -0.0 (numpy rounds -0.04 to it). The flat at 0 m has lower ground beside it, at -1 m, and drains there.
+  // With a key of its own in the queue, the cell at -0.0 was taken before the flood had reached its flat, and became a
+  // depression without depth.
+  for(const float zero : {0.0f, -0.0f}){
+    Raster r; r.name="zeros"; r.nx=5; r.ny=1;
+    r.z={-5, -1, 0.0f, zero, 3}; r.sea={1, 0, 0, 0, 0};
+    const auto h = flood_raster(r);
+    CHECK(h.deps.size()==1);
+    CHECK(h.label==Labels(5, OCEAN));
   }
 }
 

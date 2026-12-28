@@ -113,6 +113,14 @@ TEST_CASE("C. A floor across tiles is one depression, and distant ground drains 
   CHECK(pits[1*m.W+2]==1u*m.W+5);
 }
 
+TEST_CASE("C. Negative zero is zero, in every cut"){
+  Map m; m.W=6; m.H=3;
+  m.z={9,9,9,9,9,9,  -5,-1,0.0f,-0.0f,0.0f,3,  9,9,9,9,9,9};
+  m.sea.assign(18,0); m.sea[6]=1;
+  check_all_cuts(m);
+  for(const auto pit: serial_pits(m)) CHECK(pit==dh::NO_VALUE);   // all of it drains to the sea
+}
+
 int main(int argc, char **argv){
   if(argc>1 && argv[1][0]!='-') test_cases_dir=argv[1];
   doctest::Context context(argc, argv);
