@@ -697,6 +697,22 @@ TEST_CASE("G. What is refused"){
     net.elevation[3] = std::nanf("");
     CHECK_THROWS(dh::GetNetworkDepressionHierarchy(net));
   }
+  SUBCASE("ground that is not a number, in a raster"){
+    // Land (7), or an ocean cell beside land (6): the flood reads both. An ocean cell away from the land (0) is never read.
+    for(const float not_a_number : {std::nanf(""), -std::nanf("")}) for(const int where : {7, 6, 0}){
+      CAPTURE(where);
+      const int nx=5, ny=3;
+      rd::Array2D<float>          dem  (nx, ny, 5);
+      rd::Array2D<dh::dh_label_t> label(nx, ny, dh::NO_DEP);
+      rd::Array2D<rd::flowdir_t>  fd   (nx, ny, rd::NO_FLOW);
+      for(const int c : {0, 5, 10}){ dem(c)=0; label(c)=OCEAN; }       // two columns of sea: cells 0, 5, 10 do not touch land
+      for(const int c : {1, 6, 11}){ dem(c)=0; label(c)=OCEAN; }
+      dem(7)=3;
+      dem(where)=not_a_number;
+      if(where==0) CHECK_NOTHROW(dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd));
+      else         CHECK_THROWS (dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd));
+    }
+  }
   SUBCASE("ocean cells, and no kind of exit for them"){
     auto net = outline(Exit{});
     net.ocean[4] = 1;

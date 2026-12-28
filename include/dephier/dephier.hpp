@@ -349,8 +349,12 @@ void FloodAndAssignDepressions(
   //cell to the priority queue if it borders an interior (NO_DEP) cell, i.e. it is
   //on the flood front. A serial run has no BOUNDARY cells, so this is exactly the
   //original ocean-seeding.
+  //An elevation that is not a number has no place in the order of the flood. Such cells are
+  //counted here and refused below, as a network's are (network_hierarchy.hpp). Only the cells
+  //that the flood reads count: land, and exterior cells beside it.
   uint64_t exterior_cells = 0;
-  #pragma omp parallel for collapse(2) reduction(+:exterior_cells) reduction(merge:ocean_seeds)
+  uint64_t not_numbers    = 0;
+  #pragma omp parallel for collapse(2) reduction(+:exterior_cells,not_numbers) reduction(merge:ocean_seeds)
   for(int y=0;y<dem.height();y++)
   for(int x=0;x<dem.width();x++){
     //No cell has a receiver yet. The flood gives one to each cell that it climbs to; pits
@@ -375,6 +379,7 @@ void FloodAndAssignDepressions(
     if(borders_interior){
       ocean_seeds.emplace_back(dem.xyToI(x,y));
       exterior_cells++;
+      not_numbers += dem(x,y)!=dem(x,y);
     }
   }
 
@@ -412,13 +417,14 @@ void FloodAndAssignDepressions(
   //finds and this shouldn't slow things down too much!
   int pit_cell_count = 0;
   progress.start(dem.size());
-  #pragma omp parallel for collapse(2) reduction(+:pit_cell_count) reduction(merge:land_seeds)
+  #pragma omp parallel for collapse(2) reduction(+:pit_cell_count,not_numbers) reduction(merge:land_seeds)
   for(int y=0;y<dem.height();y++)  //Look at all the cells
   for(int x=0;x<dem.width() ;x++){ //Yes, all of them
     ++progress;
     if(label(x,y)==OCEAN || label(x,y)==BOUNDARY)  //Exterior: already in priority queue
       continue;
     const auto my_elev = dem(x,y); //Focal cell's elevation
+    not_numbers += my_elev!=my_elev;
     bool has_lower     = false;    //Pretend we have no lower neighbours
     for(int n=1;n<=neighbours;n++){ //Check out our neighbours
       //Use offset to get neighbour x coordinate, wrapping as needed
@@ -440,6 +446,9 @@ void FloodAndAssignDepressions(
   }
   progress.stop();
   RDLOG_TIME_USE<<"t Pit cells found in = "<<progress.time_it_took()<<" s";
+
+  if(not_numbers>0)
+    throw std::runtime_error("The elevation is not a number (NaN) in "+std::to_string(not_numbers)+" cell(s), could not make a DepressionHierarchy!");
 
   //Since the above runs in parallel, the ordering of the seed cells is
   //nondeterministic. Let's fix that. Of equals the queue takes the lowest cell number
