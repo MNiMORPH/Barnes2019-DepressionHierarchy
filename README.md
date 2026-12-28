@@ -102,8 +102,8 @@ following output files:
 The program also prints how many choices position decided. Only choices between different depressions count. Many of them
 mean that the elevations are too coarse to tell where the water goes.
 
-The DEM must be north-up: rows from north to south, columns from west to east. Others are refused; `gdalwarp` writes a
-north-up copy.
+The DEM must be north-up: rows from north to south, columns from west to east. Others are refused, with the
+`gdalwarp` command that writes a north-up copy of the same cells.
 
 `<Ocean Level>` is the elevation of the ocean within the dataset All cells having this elevation are considered to be part of the ocean.
 

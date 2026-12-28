@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -35,7 +36,8 @@ inline richdem::Array2D<float> ReadNorthUp(const std::string &filename){
   if(!is_north_up(dem.geotransform)){
     std::cerr<<"E '"<<filename<<"' is not north-up (rows from north to south, columns from west to east, no rotation). "
              <<"Where the ground ties, the hierarchy goes by position, and would do so wrongly. "
-             <<"gdalwarp writes a north-up copy.\n";
+             <<"This writes a north-up copy with the same cells: gdalwarp -tr "<<std::setprecision(17)<<std::abs(dem.geotransform[1])<<" "<<std::abs(dem.geotransform[5])
+             <<" '"<<filename<<"' <new file>  (not for a rotated raster, which must be resampled).\n";
     std::exit(EXIT_FAILURE);
   }
   return dem;
