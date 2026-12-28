@@ -355,7 +355,8 @@ void FloodAndAssignDepressions(
   //that the flood reads count: land, and exterior cells beside it.
   uint64_t exterior_cells = 0;
   uint64_t not_numbers    = 0;
-  #pragma omp parallel for collapse(2) reduction(+:exterior_cells,not_numbers) reduction(merge:ocean_seeds)
+  uint64_t bad_labels     = 0;   //Counted too, and refused after the loop: an exception must not leave a parallel loop
+  #pragma omp parallel for collapse(2) reduction(+:exterior_cells,not_numbers,bad_labels) reduction(merge:ocean_seeds)
   for(int y=0;y<dem.height();y++)
   for(int x=0;x<dem.width();x++){
     //No cell has a receiver yet. The flood gives one to each cell that it climbs to; pits
@@ -366,7 +367,8 @@ void FloodAndAssignDepressions(
     if(l==NO_DEP)                  //Interior cell: seeded later as a pit if it can't drain
       continue;
     if(l!=OCEAN && l!=BOUNDARY){   //Only NO_DEP, OCEAN, and BOUNDARY are permitted
-      throw std::runtime_error("Label array given to GetDepressionHierarchy must contain only NO_DEP, OCEAN, and BOUNDARY labels!");
+      bad_labels++;
+      continue;
     }
 
     //Add the exterior cell to the PQ if it borders an interior (NO_DEP) cell
@@ -383,6 +385,9 @@ void FloodAndAssignDepressions(
       not_numbers += dem(x,y)!=dem(x,y);
     }
   }
+
+  if(bad_labels>0)
+    throw std::runtime_error("Label array given to GetDepressionHierarchy must contain only NO_DEP, OCEAN, and BOUNDARY labels!");
 
   //No exterior (ocean/BOUNDARY) cell means no base-level seed. This is an error unless the
   //caller has opted into a pit-only flood for a bowl-interior tile (see the parameter note).

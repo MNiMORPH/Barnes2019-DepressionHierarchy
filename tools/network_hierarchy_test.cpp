@@ -741,6 +741,15 @@ TEST_CASE("G. What is refused"){
       else         CHECK_THROWS (dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd));
     }
   }
+  SUBCASE("a label that is not allowed, in a raster: refused in a way that the caller can catch"){
+    // Thrown from inside a parallel loop it ended the program instead, where the build has OpenMP
+    rd::Array2D<float>          dem  (40, 40, 5);
+    rd::Array2D<dh::dh_label_t> label(40, 40, dh::NO_DEP);
+    rd::Array2D<rd::flowdir_t>  fd   (40, 40, rd::NO_FLOW);
+    label(0)=OCEAN;
+    label(900)=7;
+    CHECK_THROWS(dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd));
+  }
   SUBCASE("ocean cells, and no kind of exit for them"){
     auto net = outline(Exit{});
     net.ocean[4] = 1;
