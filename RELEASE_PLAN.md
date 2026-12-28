@@ -2,7 +2,7 @@
 
 **STATUS: IN PROGRESS** (2026-12-28, branch `network-hierarchy`, code at `f80ac9d4`; local, not pushed)
 
-**The next action:** Andy answers the decisions in part 1. Parts 2 to 4 do not wait for them, but for his word to start.
+**The next action:** Andy answers the four decisions still open in part 1. Parts 2 to 4 do not wait for them, but for his word to start.
 
 ## Where it stands
 
@@ -22,24 +22,48 @@ The rules for ties are final and the code does what they say (`DH_REVIEW_REPORT.
 Not yet a release: nothing downstream has run on it, the interface has two open questions, and the repository still reads
 as the 2019 manuscript's with notes of this work on top.
 
-## 1. Decisions that are Andy's
+## 1. Decisions
 
-Each one fixes what the release contains. The first two decide whether the interface can be frozen.
+**Settled by Andy, 2026-12-28:**
 
-1. **Water out of the depression records?** `Depression::water_vol` makes the graph something that a model writes into. Taking it
-   out breaks every caller, WTM and Fill-Spill-Merge included, so it belongs in this release or in none soon.
-2. **The cell lists that WTM asked for** (each depression's cells in filling order, groups of equal elevation marked). An addition, so it can
-   come in this release or in the one after without breaking anything. Its form is not agreed with WTM.
-3. **What the release is called and where it lives.** It breaks the interface of `v1.0` (`Outlet` holds a `Sill`; hierarchies differ
-   wherever there are ties), so by number it is 2.0.0. On the MNiMORPH fork alone, or also offered to `r-barnes` upstream
-   (`RICHARD_REVIEW_NOTES.md` was written for that)? The DOI badge in the README belongs to some repository's Zenodo link; which
-   one, and whether the fork has one, is not known here.
-4. **Is the distributed build part of what is released?** It exists as two programs that hold the whole map and check themselves
-   against serial (`tools/dephier_stitch.cpp`, `tools/dephier_mpi.cpp`). It is validated, and it is not a library that another
-   program can call. Proposed: release it as it is, named as tools, and make the library of it a later release (part 5).
-5. **The open issues.** 1, 3, and 4 are about the replay, which is retired: close, or rewrite? 6 (the pit in the middle of its floor)
-   changes every pit of a flat floor, so if it is wanted it comes before the release. 7 is a record. 5 waits on upstream richdem.
-6. **Authors and citation** for `CITATION.cff`.
+- **The release provides everything that WTM needs**, and WTM is to take a parsimonious, well-reasoned depression hierarchy as its
+  input, not have this one bent toward it. So the cell lists (below) are in this release.
+- **It is 2.0, and starts as a beta.** How far it breaks `v1.0`: the call is the same (`GetDepressionHierarchy(dem, label, flowdirs)`)
+  and a depression's record has the same 16 fields, so code written for `v1.0` compiles. What it gets back differs wherever
+  the ground ties (which depression owns level ground, pits of flat floors, the tree at tied sills), no depression is without
+  depth, and NaN ground and rasters that are not north-up are refused. The same input giving another answer is the larger
+  break for a code that results are published from: hence 2 and not 1.1. Upstream's `master` is 72 commits past `v1.0` with no
+  tag of its own.
+- **The open issues are gone through before the release** (table below).
+- **Authors: Barnes, Callaghan, Wickert.** The history of the repository names no one else.
+
+**Still open:**
+
+1. **Stored water in the depression records.** A record holds two volumes: `dep_vol`, what the depression can hold, and
+   `water_vol`, what is in it now. The second has been there since `v1.0`. Nothing in this library reads or writes it;
+   Fill-Spill-Merge does, and WTM uses it in 114 places. Proposed: take it out of the record here. A hierarchy is then a
+   statement about the ground alone, the same for every state of the water, and a model keeps its water in a record of its
+   own that it derives from this one, as WTM already does for three other fields. Cost to WTM: one more field in its own
+   record.
+2. **The form of the cell lists**: each depression's cells in filling order, with groups of equal elevation marked. WTM
+   asked what form they take, and has not been answered.
+3. **Where the release lives**: on the MNiMORPH fork alone, or also offered upstream. And which repository the DOI badge in
+   the README belongs to.
+4. **The distributed build in this release**: as the two command-line programs that it is (`dephier_mpi.exe`,
+   `dephier_stitch.exe`), documented as such, with no interface for another program to call. The library of it is part 5.
+
+**The open issues, as read on 2026-12-28. Closing one needs Andy's word.**
+
+| issue | what it asks | state | proposed |
+|---|---|---|---|
+| 1 | flow directions on flats, distributed, in memory that goes with the boundary | done since July, by the record in `ENHANCEMENTS.md` (ENH-1); the issue's text still says deferred | close |
+| 3 | the same depression for every cell of a flat, however the map is cut | done: a flat is decided once (`tools/dh_drainage.hpp`), and labels equal serial in every comparison | close |
+| 4 | the replay of flats, rank by rank | obsolete: the replay is retired | close |
+| 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | do now: task 2g |
+| 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | decide during the beta; it changes results, so not after 2.0 |
+| 7 | ties by the lower pit | a record of what was tried | close as not planned |
+
+Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
 
 ## 2. Code to firm up
 
@@ -53,6 +77,8 @@ Small, and each with a test. None changes a hierarchy.
 | d | `run_tests.sh` calls `./a.out` on each fixture and checks nothing. Remove it, or make it run `ctest`. | it reads as the way to test |
 | e | The four notes with questions that the first authors left in `dephier.hpp` (lines 567, 665, 735, 896). Answer each or keep it, visibly. | they are open questions in a released header |
 | f | A raster build in double precision. The library is templated on the elevation type and every test uses `float`. | untested path |
+| g | Point the richdem submodule at upstream, which now has the fix that the fork was pinned for (issue 5). Then a fresh clone, and the whole suite. | removes a dependency on a personal fork |
+| h | The cell lists (decision 2), once their form is agreed. | WTM needs them |
 
 ## 3. Tests to add or run
 
@@ -94,7 +120,7 @@ What WTM would need before it could take a parallel depression hierarchy as a de
 **Re-vendor now, at `f80ac9d4`.** The rules are final, the headers are reviewed, and WTM's run is test 3a: it is on the path to the
 release, not after it. It replaces `114326d`. What WTM will meet: `Sill` has `onto_cell`; the pit of a flat floor is its
 northernmost cell; flats go to the lower ground; an exit has no precedence; NaN ground is refused in a raster too. If decision 1
-is yes, WTM vendors once more for it, and that one costs WTM work. Decision 2 costs WTM nothing until it uses the lists.
+is yes, WTM vendors once more for it. The cell lists cost WTM nothing until it uses them.
 
 **A dependency instead of a copy** (a git submodule at a release tag) is right once the release is tagged: from then on the
 interface holds still, and a copy only adds a step. That is the serial library, which is all that WTM calls today.
