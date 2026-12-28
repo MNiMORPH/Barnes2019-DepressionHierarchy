@@ -192,6 +192,21 @@ if(USE_GDAL AND GDAL_FOUND)
     add_test(NAME mpi_real_tree_interior_3rank
              COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 --oversubscribe
                      $<TARGET_FILE:dephier_mpi_real.exe> ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/edge_interior.dem -9999 13,26)
+    # The same under real MPI on maps full of ties and flats, in 2, 3 and 5 processes
+    foreach(case "kerry_test10.dem 0 23" "kerry_test11.dem 0 7,14" "kerry_test4.dem 0 4" "flat_at_seam.dem -9999 4" "kerry_test10.dem 0 2,4,6,8")
+      separate_arguments(args UNIX_COMMAND "${case}")
+      list(GET args 0 dem)
+      list(GET args 1 ocean)
+      list(GET args 2 splits)
+      string(REPLACE ".dem" "" name ${dem})
+      string(REPLACE "," ";" cuts ${splits})
+      list(LENGTH cuts ncuts)
+      math(EXPR ranks "${ncuts}+1")
+      string(REPLACE "," "_" at ${splits})
+      add_test(NAME mpi_real_${name}_at_${at}
+               COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks} --oversubscribe
+                       $<TARGET_FILE:dephier_mpi_real.exe> ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/${dem} ${ocean} ${splits})
+    endforeach()
   endif()
 
   # The tiled builds exit 0 iff they equal the serial build: every cell's leaf depression, the tree with its volumes, and the
