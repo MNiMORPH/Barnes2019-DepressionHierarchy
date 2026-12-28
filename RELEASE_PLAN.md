@@ -2,7 +2,7 @@
 
 **STATUS: IN PROGRESS** toward version 1.1 (2026-12-28, branch `network-hierarchy`, code at `0a3796da`; local, not pushed)
 
-**The next action:** the result of test 3d; then Andy's decisions in part 1, and his word for WTM's trial (3a) and for the release itself (part 7). Parts 2 to 4 do not wait for them, but for his word to start.
+**The next action:** WTM's trial (3a), which Andy starts; then his decisions in part 1 and his word for the release itself (part 7). Parts 2 to 4 do not wait for them, but for his word to start.
 
 ## Where it stands
 
@@ -47,7 +47,7 @@ as the 2019 manuscript's with notes of this work on top.
    the README belongs to.
 2. **A beta of 1.1 first?** It was said of 2.0.
 3. **Do the handoffs and their reports move to `archive/`?**
-4. **An issue for 2.0: the network's core apart from the raster front end** (from WTM's notes), so that a caller on a network needs no RichDEM.
+4. *(Settled 2026-12-28: issue 9, milestone 2.0, for a network caller without the raster code. WTM's vote on `water_vol` is known and is not written on issue 8. WTM's trial may start. The tiled build as a library can wait.)*
 
 **The issues, as of 2026-12-28.**
 
@@ -59,6 +59,7 @@ as the 2019 manuscript's with notes of this work on top.
 | 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | done locally (task 2g); close once pushed |
 | 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 (**set**) |
 | 7 | ties by the lower pit | a record of what was tried | **closed** as not planned |
+| 9 | a network caller without the raster code: the core apart from the raster front end | from WTM's notes | milestone 2.0 (set) |
 | 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name; Andy will bring it to the others | milestone 2.0 (set) |
 
 Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
@@ -115,7 +116,7 @@ What it costs WTM: its code that reads `my_cells` (6 places) reads the new array
 | a | **WTM on this code**: its own fixtures, with exits at the catchment boundary, and Fill-Spill-Merge. | not run; Andy's to start. See part 6 |
 | b | The whole suite under the address and undefined-behavior sanitizers, GDAL programs and real MPI included. | **done**: 59 of 59, nothing reported |
 | c | The thread sanitizer on the final code. | **done**: the test passes, and four maps with flats cut by seams, in up to 13 tiles, show no race |
-| d | A map of 100 million cells on this machine: tiled against serial. | **running** when this was written; see below |
+| d | A map of 100 million cells on this machine: tiled against serial. | **done**: all match; and it found that the volumes were slow, now fixed. See below |
 | e | More than one node, on Agate, at a size that serial cannot hold. | needs Andy's word |
 | f | Real MPI in `ctest` on fixtures with ties. | **done**: five tests, in 2 to 5 processes |
 | g | Continuous integration. | **written** (`.github/workflows/tests.yml`): with GDAL and MPI, and without GDAL. Not yet run: it acts once pushed |
@@ -127,10 +128,22 @@ Also run on the final code, with RichDEM from upstream: the 377 comparisons of `
 runs of `hard.py`, Minneopa at three roundings, and the 12-million-cell map as it is and rounded. All match serial, sill cells
 and spill targets included. `ctest` is now 59 tests, in Release, with assertions on, and from a fresh clone.
 
-**3d, the map of 100 million cells** (10,000 by 10,000, synthetic, rounded to 0.1 m, 10 tiles): after 13 minutes the MPI
-program was still at work, at 7.4 GB, where 12 million cells had taken about 25 s. So something in it grows faster than the
-map does. Not yet known what: the smoother ground of the larger map has wider flats, and the flow directions on flats take a
-round of exchanges for each cell of a flat's width. To be measured when the run ends.
+**3d, the map of 100 million cells** (10,000 by 10,000, synthetic, rounded to 0.1 m; 5.7 million depressions). Both tiled
+builds match serial in labels, flow directions, the tree with its sill cells and spill targets, and volumes (MPI in 10 tiles,
+stitch in 3). But they took 28 and 39 minutes, where 12 million cells had taken about 25 s. The cause was in the serial
+library, in the volumes: each cell climbed the tree a step at a time to the depression that holds it. Fixed (`355541e5`,
+`HolderOfCell`):
+
+| the serial build, in seconds | 6.25 million cells | 25 million | 100 million |
+|---|---|---|---|
+| flood | 2.1 | 13.6 | 66.9 |
+| tree | 0.2 | 1.0 | 5.3 |
+| volumes, before | 2.0 | 40.7 | 359.3 (with the first half of the fix) |
+| volumes, now | 0.1 | 0.5 | 2.7 |
+
+The flood itself still grows a little faster than the map (4 times the cells, 5 to 6 times the seconds), which is what memory
+that no longer fits the processor's cache does. The comparison programs were run again on the large map after the fix: see
+`DH_REVIEW_REPORT.md` when that is written up; at the time of writing it was running.
 
 ## 4. Documents
 
@@ -156,7 +169,7 @@ What WTM would need before it could take a parallel depression hierarchy as a de
 
 **WTM will use this repository directly, and not a copy of its headers** (Andy, 2026-12-28). What that needed here is in: another
 project can take this one in with `add_subdirectory` and gets the headers alone, with its own RichDEM (task 2c, and a test of
-it). The headers build against the RichDEM that WTM has now and against upstream's. The headers as of `edd1bc05`.
+it). The headers build against the RichDEM that WTM has now and against upstream's. The headers as of `355541e5`.
 
 **WTM's notes on this repository** are in `HANDOFF_WTM_REVIEW_2026-12-28.md`. Taken up: a check of the numbering
 (`NumberedNorthThenWest`), one RichDEM for a parent project, and the order of a merged depression's cells stated in
@@ -164,8 +177,8 @@ it). The headers build against the RichDEM that WTM has now and against upstream
 network's core split from the raster front end, so that a caller on a network needs no RichDEM at all. WTM asks for no split
 of flats and no tolerance, and does not need the tiled build at its present sizes.
 
-**WTM's run on this code is test 3a.** Its session proposes a trial on a branch of its own before the tag, not merged. Andy has
-not said to start it, and this session does not write to WTM.
+**WTM's run on this code is test 3a.** Its session proposes a trial on a branch of its own before the tag, not merged. Andy said
+on 2026-12-28 that it sounds good; he tells WTM, since this session does not write to it. The headers to try are those of `355541e5` or later.
 
 **The parallel build as a dependency** is part 5: a later release.
 

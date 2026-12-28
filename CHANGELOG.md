@@ -35,6 +35,11 @@ See "Moving from 1.0" below.
 - RichDEM comes from upstream again (`r-barnes/richdem` at `f75510f`).
 - The elevation type is tested in single and in double precision.
 
+### Faster
+
+- **The volumes on large maps.** Each cell climbed the tree a step at a time to the depression that holds it. On 100 million
+  cells that took 359 s beside 67 s for the flood; it takes 2.7 s (`HolderOfCell`).
+
 ### Refused now
 
 - **Ground that is not a number (NaN).** It had no place in the order of the flood, and could take real land into a depression
