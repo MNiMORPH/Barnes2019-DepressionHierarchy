@@ -711,12 +711,24 @@ void ConstructHierarchy(
   //broken by the order of the sills (sill.hpp): the ground beyond, then the cells at the
   //rim. These do not depend on how depressions are labeled or on the order in which
   //outlets were discovered, which differ between a serial and a distributed build. This is
-  //what lets a distributed build reproduce the serial tree exactly. Outlets of different
-  //depressions into one and the same cell remain. Their order makes no difference to the
-  //tree, only to the numbers that its meta-depressions get.
-  std::sort(outlets.begin(), outlets.end(), [](const Outlet<elev_t> &a, const Outlet<elev_t> &b){
+  //what lets a distributed build reproduce the serial tree exactly.
+  //
+  //Outlets of different leaves into one and the same cell remain, equal in every key of
+  //the sill. Between them the pit cell of the leaf decides, the lower number first. This
+  //is the one place where a pit decides anything, and it does so in one rare case: when
+  //three or more full depressions spill in a ring, the second of the two that merge goes
+  //back over the first one's sill, into the leaf that the first one's outlet came from
+  //(`geolink`). If two leaves of the first touch that rim cell alike, that leaf is the one
+  //with the lower pit cell. Both leaves are in one depression that is already full.
+  //
+  //The label comes last, for leaves with one and the same pit cell, which no flood here
+  //makes: a caller that gives its leaves no pit cells gets a tree that can depend, in that
+  //rare case, on how it numbered them.
+  std::sort(outlets.begin(), outlets.end(), [&](const Outlet<elev_t> &a, const Outlet<elev_t> &b){
     if(a.sill<b.sill) return true;
     if(b.sill<a.sill) return false;
+    const auto pit_a = depressions[a.from].pit_cell, pit_b = depressions[b.from].pit_cell;
+    if(pit_a!=pit_b) return pit_a<pit_b;
     return a.from<b.from;
   });
 

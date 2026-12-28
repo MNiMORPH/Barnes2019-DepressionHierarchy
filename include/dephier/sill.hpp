@@ -22,7 +22,9 @@
 //cell number does not say where the cell lies.
 //Position is a convention. On ground that is the same on both sides nothing but a
 //convention can choose. Two ways out of one depression that agree in all of this lead to
-//the same cell. The pits of the depressions play no part.
+//the same cell. The pits of the depressions play no part in the order of sills. They
+//settle one thing that this order leaves open: between equal outlets of two leaves of one
+//merged depression, which leaf is named (dephier.hpp, ConstructHierarchy).
 //
 //Between ways out of DIFFERENT depressions the first key alone has a meaning: the lower
 //one is reached first. ConstructHierarchy uses the others only for the choice that each

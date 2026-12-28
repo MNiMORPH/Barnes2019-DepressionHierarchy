@@ -471,6 +471,33 @@ TEST_CASE("E. Two ways out over one rim cell: the cell just beyond decides, and 
   CHECK(h.deps[h.label[0]].geolink==h.label[2]);
 }
 
+TEST_CASE("E. How the leaves are numbered does not decide which leaf a spill goes into"){
+  // Leaves 1 and 2 merge at 1 m. At 5 m the merged one, B, and C spill in a ring: the merged one into B, B into C, C into
+  // the merged one. Its two leaves cross onto B's rim cell (100) alike, so their two outlets are equal in every key of the
+  // sill. B merges with it and goes back over that sill, into one of the two leaves: the one whose pit is farther north.
+  // It used to be the one with the lower label.
+  using Sill = dh::Sill<float,dh::flat_c_idx>;
+  for(const bool swapped : {false, true}){
+    CAPTURE(swapped);
+    const dh::dh_label_t L1 = swapped ? 2 : 1, L2 = swapped ? 1 : 2, B = 3, C = 4;
+    std::vector<dh::Depression<float>> deps(5);
+    deps[0].pit_elev = -std::numeric_limits<float>::infinity();
+    deps[L1].pit_cell = 70; deps[L2].pit_cell = 60; deps[B].pit_cell = 110; deps[C].pit_cell = 210;
+    for(dh::dh_label_t d=1;d<5;d++){ deps[d].pit_elev = 0; deps[d].dep_label = d; }
+    std::vector<dh::Outlet<float>> outlets = {
+      {L1, L2, Sill{1, 0, 65, 64}}, {L2, L1, Sill{1, 0, 65, 66}},
+      {L1, B,  Sill{5, 0, 100, 100}}, {L2, B, Sill{5, 0, 100, 100}},        // equal
+      {B,  L1, Sill{5, 1, 100,  99}}, {B, L2, Sill{5, 1, 100, 101}},
+      {B,  C,  Sill{5, 0, 200, 200}}, {C, B,  Sill{5, 1, 200, 199}},
+      {C,  L1, Sill{5, 0, 300, 300}}, {L1, C, Sill{5, 1, 300, 301}},
+      {L1, OCEAN, Sill{9, 0, 400, 400}}};
+    dh::ConstructHierarchy(deps, outlets);
+    REQUIRE(deps[B].lchild==NO_VALUE);
+    REQUIRE(deps[B].out_cell==100);                       // back over the merged one's sill
+    CHECK(deps[deps[B].geolink].pit_cell==60);
+  }
+}
+
 TEST_CASE("E. Exits: the ground beyond is the exit's level"){
   spills_by({6,3,6}, Exit{S,1.0f}, Exit{B,2.0f}, S);
   spills_by({6,3,6}, Exit{S,2.0f}, Exit{B,1.0f}, B);
