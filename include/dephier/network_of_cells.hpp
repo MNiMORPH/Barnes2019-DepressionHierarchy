@@ -22,7 +22,7 @@
 namespace richdem::dephier {
 
 struct ListedCells {
-  std::vector<int>          x, y;      //In the raster's order: row by row, and along each row by column
+  std::vector<int>          x, y;      //In the raster's order: row by row from the north, and along each row from the west
   std::vector<float>        elevation; //m
   std::vector<double>       area;      //m2
   std::vector<std::uint8_t> ocean;     //1: an ocean cell. All 0 where the ocean is not in the list.
@@ -37,7 +37,8 @@ struct Exit {
 //THE NEIGHBORS AND EXITS OF RECTANGULAR CELLS, however they are numbered: cell c is at
 //place(c) (its column and row), and at(x,y) is the number of the cell at a place, or -1
 //where the network has none. A cell whose own place at() does not know is not part of the
-//network: it has no neighbors and no exit, and `ocean` must be 1 there.
+//network: it has no neighbors and no exit, and `ocean` must be 1 there. Only numbers that go
+//from north to south, and then from west to east, make ties go by position (network_hierarchy.hpp).
 //
 //`outside(c,x,y)` is the exit from cell c towards the place (x,y), where there is no cell.
 //A cell beside several such places has one exit, the lowest, and of equals the one with

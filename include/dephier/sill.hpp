@@ -13,10 +13,13 @@
 //     ground beyond. A flat is one place, as it is in the flood (flood_order.hpp): where
 //     the water comes to a flat, the ground beyond is the lowest ground beside that flat.
 //  3. POSITION, where the ground does not decide: of sills that agree in both, the one
-//     whose rim cell, `out_cell`, has the lower number, and then the one whose cell
-//     beyond, `onto_cell`, has. In row-major order that is the cell farther north, and
-//     then farther west. It does not depend on the box the terrain was cut out with, on
-//     the tiling, or on the order in which the flood arrived.
+//     whose rim cell, `out_cell`, is the northernmost, and of those the westernmost; and
+//     then the one whose cell beyond, `onto_cell`, is. It does not depend on the box the
+//     terrain was cut out with, on the tiling, or on the order in which the flood arrived.
+//THE CODE GOES BY CELL NUMBER for this, the lower one first. So cells must be numbered from
+//north to south, and along each row from west to east. A north-up raster in row-major order
+//is, and so is any selection of its cells listed in that order. The caller sees to it: a
+//cell number does not say where the cell lies.
 //Position is a convention. On ground that is the same on both sides nothing but a
 //convention can choose. Two ways out of one depression that agree in all of this lead to
 //the same cell. The pits of the depressions play no part.

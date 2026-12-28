@@ -46,8 +46,10 @@ constexpr NetworkCell DRAINS_OUT  = NO_RECEIVER - 1;
 using exit_kind_t = std::uint8_t;
 constexpr exit_kind_t NO_EXIT = 0;
 
-//The cells are 0 .. cells()-1. Their numbers, and the order of a cell's neighbors,
-//decide between equals and nothing else.
+//The cells are 0 .. cells()-1. NUMBER THEM FROM NORTH TO SOUTH, and those of one row from
+//west to east. Their numbers, and the order of a cell's neighbors, decide between equals
+//and nothing else, and equals go by position (sill.hpp). In another order (by region or by
+//rank, say) the hierarchy is still a right one, but its ties go by that order instead.
 struct SurfaceNetwork {
   std::vector<float>        elevation;  //m
   std::vector<double>       area;       //m2

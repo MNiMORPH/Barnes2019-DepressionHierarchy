@@ -5,14 +5,15 @@
 //  2. exits, where water leaves a network (network_hierarchy.hpp), and then ocean cells: both are
 //     ground at the very elevation that is being taken, with nothing lower known beyond;
 //  3. pits that it has not reached.
-//What is still equal goes by position, the lowest cell number first, as at a sill (sill.hpp).
+//What is still equal goes by position, the northernmost first and then the westernmost, as at a sill. The code goes by
+//cell number, and the caller numbers the cells in that order (sill.hpp).
 //
 //So where several waters come to a flat, it goes with the one that has the lowest ground beside it, as a
 //full depression does at its sill (sill.hpp). This says which depression the flat belongs to. How water
 //runs across it is another matter.
 //
-//The reason for the order is that the ground alone decides it, down to the cell number, which keeps
-//its order in any box or tile. So a map has one answer, however it is swept or cut, and the answer for
+//The reason for the order is that the ground alone decides it, down to the position, which is
+//the same in any box or tile. So a map has one answer, however it is swept or cut, and the answer for
 //a flat can be read from the cells around it without a flood (tools/dh_drainage.hpp).
 //
 //DEPRESSIONS ARE NOT MARKED AS IN THE ORIGINAL DEPRESSION HIERARCHY (Barnes et al.), which took the place
