@@ -1,30 +1,11 @@
 #!/bin/bash
+# Builds the depression hierarchy with its programs and runs every test. Run from the top of the repository:
+#     ./run_tests.sh [build folder]
+# The first time, fetch RichDEM:  git submodule update --init --recursive
+# Without GDAL only the library's own tests are built. Tests under real MPI are added where MPI is found.
 set -e
-set -x
-
-./a.out test_cases/testdem1.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem2.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem3.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem4.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem5.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem6.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem7.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem8.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem9.dem       test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem10.dem      test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem11.dem      test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/testdem12.dem      test1 graph1exit 2>/dev/null 1>/dev/null
-
-./a.out test_cases/kerry_test10.dem   test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test11.dem   test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test12.dem   test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test1.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test2.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test3.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test4.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test5.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test6.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test7.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test8.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test9.dem    test1 graph1exit 2>/dev/null 1>/dev/null
-./a.out test_cases/kerry_test.dem     test1 graph1exit 2>/dev/null 1>/dev/null
+build=${1:-build/tests}
+cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build" -j "$(nproc)"
+cd "$build"
+ctest -j "$(nproc)" --output-on-failure
