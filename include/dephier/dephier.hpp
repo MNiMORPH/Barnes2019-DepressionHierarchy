@@ -2,6 +2,7 @@
 
 #include "radix_heap.hpp"
 #include "DisjointDenseIntSet.hpp"
+#include "filling_order.hpp"
 #include "flood_order.hpp"
 #include "sill.hpp"
 
@@ -1133,6 +1134,21 @@ void CalculateTotalVolumes(
     assert(dep.lchild==NO_VALUE || fp_le(deps.at(dep.lchild).dep_vol+deps.at(dep.rchild).dep_vol,dep.dep_vol));
   }
   progress.stop();
+}
+
+
+
+//The cells of each leaf depression of a raster in the order in which water covers them
+//(filling_order.hpp). `label` is as GetDepressionHierarchy left it.
+template<class elev_t>
+FillingOrder CellsInFillingOrder(
+  const Array2D<elev_t>             &dem,
+  const Array2D<dh_label_t>         &label,
+  const DepressionHierarchy<elev_t> &deps
+){
+  return CellsInFillingOrder(dem.size(), deps.size(),
+    [&](const std::size_t c){ return label(static_cast<typename Array2D<dh_label_t>::i_t>(c)); },
+    [&](const std::size_t c){ return dem(static_cast<typename Array2D<elev_t>::i_t>(c)); });
 }
 
 

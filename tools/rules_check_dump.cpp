@@ -34,6 +34,8 @@ int main(){
         std::printf("\n"); deps_out(deps,false);
         { const auto p = DrainTiles({0,W}, W, H, [&](int x,int y){ return z[y*W+x]; }, [&](int x,int y){ return mask[y*W+x]==2; })[0].decided_by_position();
           std::printf("P %zu %zu %zu %zu", p.slopes, p.slopes_open, p.flats, p.flats_open); for(const auto c: p.cell) std::printf(" %d", (int)c); std::printf("\n"); }
+        { const auto o = dh::CellsInFillingOrder(dem, label, deps);
+          std::printf("O %zu", o.cell.size()); for(const auto c: o.cell) std::printf(" %u", c); for(const auto v: o.first) std::printf(" %zu", v); for(const auto v: o.new_level) std::printf(" %d", (int)v); std::printf("\n"); }
         std::printf("B %zu\n", by.size());
         for(const auto &b: by) std::printf("%d %u %u %u %u %u\n", (int)b.of, b.dep, b.taken.sill.out_cell, b.taken.to, b.other.sill.out_cell, b.other.to);
       } else {
@@ -53,6 +55,8 @@ int main(){
         std::printf("\nX"); for(std::size_t c=0;c<net.cells();c++) std::printf(" %d:%.9g", (int)net.exit_kind[c], (double)net.exit_level[c]);
         std::printf("\nK"); for(int i=0;i<n;i++) if(place[i]>=0) std::printf(" %d", (int)h.cell_leaves_by[place[i]]);
         std::printf("\nS"); for(const auto k: h.spill_leaves_by) std::printf(" %d", (int)k);
+        { const auto o = dh::CellsInFillingOrder(net, h);
+          std::printf("\nO %zu", o.cell.size()); for(const auto c: o.cell) std::printf(" %u", c); for(const auto v: o.first) std::printf(" %zu", v); for(const auto v: o.new_level) std::printf(" %d", (int)v); }
         std::printf("\nB 0\n");
       }
     } catch(const std::exception &e){ std::printf("ERR %s\n", e.what()); }

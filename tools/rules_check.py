@@ -14,7 +14,8 @@ For each of many small maps, rasters and networks with exits, it
   * checks that the tree is one: children that spill into each other at one level, parents no lower than children, and
     links to the ocean only through depressions that have found it;
   * checks that no leaf is without depth;
-  * counts on its own where position decided, and holds the library's counts and marks to that.
+  * counts on its own where position decided, and holds the library's counts and marks to that;
+  * sorts each leaf's cells on its own, and holds the library's filling order (filling_order.hpp) to that.
 One thing it does not decide: which two of a ring of three or more depressions merge first. It accepts the second of
 such a pair going back over the first one's sill, and counts these.
 
@@ -166,6 +167,16 @@ def audit(W,H,z,mask,ex,area,out,strict_recv=True):
             elif r>=0: want=kind[tocell(r)]
             if want is None or kind[c]!=want: raise Bad(f'cell {c} leaves by {kind[c]}, should be {want}')
         out['_kind']=kind
+    # 2d. the cells of each leaf in the order in which water covers them: by elevation, then by position, each once
+    if 'O' in out:
+        O=out['O']; m=O[0]; ocell=O[1:1+m]; ofirst=O[1+m:1+m+len(deps)+1]; olevel=O[2+m+len(deps):]
+        want_cell=[]; want_first=[0]; want_level=[]
+        for d in range(len(deps)):
+            mine=sorted((k for k,c in enumerate(cells) if lab[c]==d and d>0), key=lambda k:(z[cells[k]],k))
+            want_cell+=mine; want_first.append(len(want_cell))
+            want_level+=[1 if i==0 or z[cells[mine[i-1]]]<z[cells[mine[i]]] else 0 for i in range(len(mine))]
+        if (ocell,ofirst,olevel)!=(want_cell,want_first,want_level): raise Bad(f'filling order: library {ocell} {ofirst} {olevel}, by an independent sort {want_cell} {want_first} {want_level}')
+        stats['cells_in_filling_order']+=m; stats['levels_of_several_cells']+=sum(1 for i in range(1,m) if olevel[i]==0 and olevel[i-1]==1)
     # 3. the tree
     N=len(deps); leaves=[None]*N; top_ok=True
     for d in range(1,N):
@@ -266,6 +277,7 @@ def parse(lines):
         o['D']=D; ln=next(it)
         if ln.startswith('A'): o['A']=ln; o['X']=next(it); o['K']=[int(v) for v in next(it).split()[1:]]; o['S']=[int(v) for v in next(it).split()[1:]]; ln=next(it)
         if ln.startswith('P'): o['P']=[int(v) for v in ln.split()[1:]]; ln=next(it)
+        if ln.startswith('O'): o['O']=[int(v) for v in ln.split()[1:]]; ln=next(it)
         nb_=int(ln.split()[1]); o['B']=[next(it) for _ in range(nb_)]
         outs.append(o)
     return outs

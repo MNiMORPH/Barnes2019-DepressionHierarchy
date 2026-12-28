@@ -71,7 +71,6 @@ struct SurfaceNetwork {
 //the volume of cells of different areas does not follow from it.
 struct NetworkDepression : Depression<float> {
   double dep_area = 0;               //Area of the cells in the depression and its children, m2
-  std::vector<flat_c_idx> my_cells;  //A leaf's cells, from the lowest up. A cell of a flat can be listed twice.
 };
 
 template<class dep_t = NetworkDepression>
@@ -150,6 +149,15 @@ void CalculateNetworkVolumes(const SurfaceNetwork &net, NetworkHierarchy<dep_t> 
       dep.dep_area   += ch.dep_area;
     }
   }
+}
+
+//The cells of each leaf depression of a network in the order in which water covers them
+//(filling_order.hpp).
+template<class dep_t>
+FillingOrder CellsInFillingOrder(const SurfaceNetwork &net, const NetworkHierarchy<dep_t> &h){
+  return CellsInFillingOrder(net.cells(), h.deps.size(),
+    [&](const std::size_t c){ return h.label[c]; },
+    [&](const std::size_t c){ return net.elevation[c]; });
 }
 
 //The hierarchy of a network of cells. Follows FloodAndAssignDepressions step for step,
@@ -269,10 +277,6 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
       dep.pit_elev  = level;
       dep.dep_label = label[c];
     }
-    //Lowest first. A cell of a flat can be taken twice, as a pit and from its neighbor.
-    if(label[c]!=OCEAN)
-      deps[label[c]].my_cells.push_back(c);
-
     for(const auto b: net.neighbors_of(c)){
       if(label[b]==NO_DEP){
         label[b]              = label[c];

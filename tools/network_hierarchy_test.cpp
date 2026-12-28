@@ -251,10 +251,11 @@ TEST_CASE("C. An outline with a hole and a one-cell neck, the hole a wall"){
     CHECK(dep.cell_count==by.count); CHECK(dep.dep_area==doctest::Approx(by.area));
     CHECK(dep.dep_vol==doctest::Approx(by.vol));
   }
-  // From the lowest up
-  CHECK(h.deps[1].my_cells==Cells{6, 1, 2, 12, 11, 7});
-  CHECK(h.deps[2].my_cells==Cells{8, 3, 13});
-  CHECK(h.deps[3].my_cells==Cells{5, 0, 10});
+  // Each leaf's cells from the lowest up. The merged depressions, 4 and 5, have none of their own.
+  const auto order = dh::CellsInFillingOrder(net, h);
+  CHECK(order.cell==Cells{6, 1, 2, 12, 11, 7,  8, 3, 13,  5, 0, 10});
+  CHECK(order.first==std::vector<std::size_t>{0, 0, 6, 9, 12, 12, 12});
+  CHECK(order.new_level==std::vector<std::uint8_t>(12, 1));      // no two cells of a leaf are equally high
 }
 
 TEST_CASE("C. The same outline, the hole an exit at 3.5 m"){
@@ -903,6 +904,86 @@ TEST_CASE("H. No depression is without depth, on ground that is mostly flats"){
   }
   CHECK(leaves>1000);
   CHECK(flats_reached>1000);                             // cells that the flood claimed along a flat it had come to
+}
+
+// ---- I ----
+
+// What CellsInFillingOrder promises, checked on any labels and elevations
+template<class LeafOf, class ElevationOf>
+static std::size_t check_filling_order(const dh::FillingOrder &o, std::size_t cells, std::size_t deps, const LeafOf &leaf_of, const ElevationOf &z){
+  REQUIRE(o.first.size()==deps+1);
+  REQUIRE(o.new_level.size()==o.cell.size());
+  CHECK(o.first.front()==0);
+  CHECK(o.first.back()==o.cell.size());
+  std::vector<int> times(cells, 0);
+  std::size_t groups_of_several=0;
+  for(std::size_t d=0;d<deps;d++){
+    REQUIRE(o.first[d]<=o.first[d+1]);
+    for(std::size_t i=o.first[d];i<o.first[d+1];i++){
+      const auto c=o.cell[i];
+      times.at(c)++;
+      CHECK(leaf_of(c)==d);                                       // in its own leaf
+      if(i==o.first[d]){ CHECK(o.new_level[i]==1); continue; }
+      const auto before=o.cell[i-1];
+      CHECK(!(z(c)<z(before)));                                   // never downward
+      CHECK((o.new_level[i]==1)==(z(before)<z(c)));               // a mark exactly where it rises
+      if(!o.new_level[i]){ CHECK(before<c); groups_of_several++; } // within a level by position
+    }
+  }
+  for(std::size_t c=0;c<cells;c++) CHECK(times[c]==(leaf_of(c)>0 && leaf_of(c)<deps ? 1 : 0));   // each cell once, the ocean's never
+  return groups_of_several;
+}
+
+TEST_CASE("I. The cells of each leaf in the order in which water covers them"){
+  // Ground in whole meters, so that levels have several cells; as a raster and as a network
+  std::size_t leaves=0, groups=0;
+  for(const auto &r : made_up(1.0, -1000.0f)){
+    CAPTURE(r.name);
+    rd::Array2D<float>          dem  (r.nx, r.ny);
+    rd::Array2D<dh::dh_label_t> label(r.nx, r.ny, dh::NO_DEP);
+    rd::Array2D<rd::flowdir_t>  fd   (r.nx, r.ny, rd::NO_FLOW);
+    for(unsigned i=0;i<dem.size();i++){ dem(i)=r.z[i]; if(r.sea[i]) label(i)=OCEAN; }
+    const auto deps  = dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd);
+    const auto order = dh::CellsInFillingOrder(dem, label, deps);
+    groups += check_filling_order(order, dem.size(), deps.size(), [&](std::size_t c){ return label(c); }, [&](std::size_t c){ return dem(c); });
+    for(std::size_t d=1;d<deps.size();d++){
+      const bool leaf = deps[d].lchild==NO_VALUE;
+      leaves += leaf;
+      if(!leaf){ CHECK(order.first[d]==order.first[d+1]); continue; }   // a merged depression has none of its own
+      REQUIRE(order.first[d]<order.first[d+1]);
+      CHECK(dem(order.cell[order.first[d]])==deps[d].pit_elev);         // the lowest first
+      CHECK(order.cell[order.first[d]]==deps[d].pit_cell);              // and of a flat floor, the pit
+    }
+
+    const auto net = dh::NetworkOfRaster(r.nx, r.ny, r.z.data(), std::vector<double>(r.ny,1.0), [&](std::size_t c){ return r.sea[c]!=0; }, S);
+    const auto h   = dh::GetNetworkDepressionHierarchy(net);
+    const auto as_network = dh::CellsInFillingOrder(net, h);
+    CHECK(as_network.cell==order.cell);
+    CHECK(as_network.first==order.first);
+    CHECK(as_network.new_level==order.new_level);
+  }
+  CHECK(leaves>30);
+  CHECK(groups>100);
+}
+
+TEST_CASE("I. A level of several cells is one group, and zero and negative zero are one level"){
+  // A basin with a floor of three cells at 0 m, one of them written as -0.0, a bench of two at 2 m, and a rim
+  Raster r; r.name="basin"; r.nx=8; r.ny=3;
+  r.z = {9, 9, 9,   9,     9,   9, 9, 9,
+         9, 2, 0.f, -0.0f, 0.f, 2, 9, 9,
+         9, 9, 9,   9,     9,   9, 9, -5};
+  r.sea.assign(24, 0); r.sea[23]=1;
+  rd::Array2D<float>          dem  (r.nx, r.ny);
+  rd::Array2D<dh::dh_label_t> label(r.nx, r.ny, dh::NO_DEP);
+  rd::Array2D<rd::flowdir_t>  fd   (r.nx, r.ny, rd::NO_FLOW);
+  for(unsigned i=0;i<dem.size();i++){ dem(i)=r.z[i]; if(r.sea[i]) label(i)=OCEAN; }
+  const auto deps  = dh::GetDepressionHierarchy<float,rd::Topology::D8>(dem, label, fd);
+  REQUIRE(deps.size()==2);
+  const auto order = dh::CellsInFillingOrder(dem, label, deps);
+  const Cells in_basin(order.cell.begin()+order.first[1], order.cell.begin()+order.first[2]);
+  REQUIRE(in_basin.size()>=5);
+  CHECK(Cells(in_basin.begin(), in_basin.begin()+5)==Cells{10, 11, 12, 9, 13});                 // the floor, then the bench
+  CHECK(std::vector<std::uint8_t>(order.new_level.begin(), order.new_level.begin()+6)==std::vector<std::uint8_t>{1, 0, 0, 1, 0, 1});
 }
 
 int main(int argc, char **argv){
