@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <fstream>
 #include <set>
+#include <random>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -964,6 +965,37 @@ TEST_CASE("J. In double precision a raster has the hierarchy that it has in sing
   }
   CHECK(deps_seen>150);
   CHECK(merged>10);
+}
+
+// ---- K ----
+
+TEST_CASE("K. The depression that holds a cell, found by skipping, is the one found a step at a time"){
+  // Trees of every shape, from a chain as deep as it has depressions to a bush; sills that do not fall on the way up, with
+  // runs of equal ones; and queries at, between, below and above them.
+  std::mt19937 rng(5);
+  std::size_t queries=0, deepest=0;
+  for(int k=0;k<300;k++){
+    const std::size_t n = 2+rng()%(k%3==0 ? 4000 : 60);
+    std::vector<dh::dh_label_t> parent(n, OCEAN);
+    std::vector<float> sill(n, 0);
+    const int reach = 1+rng()%(k%2 ? 3 : 200);                 // how far above itself a depression's parent can be
+    for(std::size_t d=1;d<n;d++)
+      parent[d] = d+1<n && (k%10==0 || rng()%50!=0) ? (dh::dh_label_t)std::min(n-1, d+1+(k%10==0 ? 0 : rng()%reach)) : OCEAN;   // every tenth is one chain
+    for(std::size_t d=n; d-->1;)                               // a parent's sill is known before its children's
+      sill[d] = parent[d]==OCEAN ? 100.0f+(float)(rng()%50) : sill[parent[d]]-(float)(rng()%3);
+    const dh::HolderOfCell<float> holder(parent, sill);
+    for(int q=0;q<400;q++){
+      const auto leaf = (dh::dh_label_t)(rng()%n);
+      const float z = (float)(rng()%400)*0.5f - 60.0f;
+      dh::dh_label_t plain = leaf; std::size_t steps=0;
+      while(plain!=OCEAN && z>sill[plain]){ plain=parent[plain]; steps++; }
+      REQUIRE(holder(leaf, z)==plain);
+      queries++; deepest=std::max(deepest, steps);
+    }
+  }
+  CHECK(queries==120000);
+  CHECK(deepest>1000);                                         // some of the climbs were long
+  CHECK_THROWS(dh::HolderOfCell<float>({OCEAN, OCEAN, 1}, {0, 1, 2}));   // a parent numbered below its child
 }
 
 // ---- I ----

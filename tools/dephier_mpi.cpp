@@ -366,20 +366,20 @@ static void construct_hierarchy_and_volumes(RankCtx &ctx, std::map<OutKey,OutVal
       dh::ConstructHierarchy<float>(Gdist, outlets);   // grid-free; grows Gdist with meta nodes
       const dh_label_t T = Gdist.size();
       tree_out_elev.resize(T); tree_parent.resize(T);
-      for(dh_label_t i=0;i<T;i++){ tree_out_elev[i]=Gdist[i].out_elev; tree_parent[i]=Gdist[i].parent; }
+      for(dh_label_t i=0;i<T;i++){ tree_out_elev[i]=Gdist[i].out_elev; tree_parent[i]=Gdist[i].ocean_parent ? OCEAN : Gdist[i].parent; }   // as CalculateMarginalVolumes climbs
       for(int t=1;t<ntiles;t++){ c::CommSend(tree_out_elev,t,TAG_TREE_E); c::CommSend(tree_parent,t,TAG_TREE_P); }
     } else {
       c::CommRecv(tree_out_elev, 0, TAG_TREE_E);
       c::CommRecv(tree_parent,   0, TAG_TREE_P);
     }
     const dh_label_t T = tree_out_elev.size();
+    const dh::HolderOfCell<float> holder(tree_parent, tree_out_elev);   // each rank builds its own, from what rank 0 sent
     std::vector<uint32_t> dcount(T, 0);
     std::vector<double>   delev (T, 0.0);
     for(int y=0;y<H;y++) for(int gx=x0;gx<x1;gx++){             // this rank's own cells only
       if(dem.isNoData(gx-x0,y)) continue;
       const float me = dem(gx-x0,y);
-      dh_label_t cl = own_label(gx-x0,y);
-      while(cl!=OCEAN && me > tree_out_elev[cl]) cl = tree_parent[cl];   // walk up to the depression it belongs to
+      const dh_label_t cl = holder(own_label(gx-x0,y), me);             // the depression that holds it
       if(cl==OCEAN) continue;
       dcount[cl]++; delev[cl]+=me;
     }

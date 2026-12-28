@@ -210,6 +210,76 @@ const dh_label_t BOUNDARY = std::numeric_limits<dh_label_t>::max() - 1;
 template<typename elev_t>
 using DepressionHierarchy = std::vector<Depression<elev_t>>;
 
+//WHICH DEPRESSION HOLDS A CELL: the smallest one that contains the cell's leaf and whose sill
+//is not below the cell. That is where the cell goes under water, and what the volumes count
+//it in. None holds a cell that stands above every sill on its way up: then the answer is OCEAN.
+//
+//The way up is from a depression to the one that it merges into. A depression that spills
+//toward the ocean ends it: those that it spills through do not hold it, and each of them
+//found the ocean at or below its sill, so none could hold the cell either.
+//
+//Sills do not fall on the way up, so the holder is found by skipping: each depression has
+//a second pointer, far up, placed so that any search takes a number of steps that grows
+//with the logarithm of the depth (Myers 1983, "An applicative random-access stack"). One
+//step at a time, a cell on high ground took a step for every depression above it, and on
+//a map of 100 million cells the volumes took five times as long as the flood.
+template<class elev_t>
+class HolderOfCell {
+ public:
+  //`parent[d]`: the depression that d merges into, or OCEAN where it spills toward the
+  //ocean; parent[OCEAN] is not read. A parent has a higher number than its children, as
+  //ConstructHierarchy numbers them. `sill[d]`: its outlet elevation.
+  HolderOfCell(std::vector<dh_label_t> parent, std::vector<elev_t> sill)
+    : parent_(std::move(parent)), sill_(std::move(sill)), jump_(parent_.size(), OCEAN)
+  {
+    if(parent_.size()!=sill_.size())
+      throw std::runtime_error("HolderOfCell: a parent and a sill are needed for each depression");
+    std::vector<uint32_t> depth(parent_.size(), 0);
+    if(!parent_.empty())
+      parent_[OCEAN] = OCEAN;
+    for(std::size_t d=parent_.size(); d-->1;){
+      const auto p = parent_[d];
+      if(p!=OCEAN && (p<=d || p>=parent_.size()))
+        throw std::runtime_error("HolderOfCell: a depression has a lower number than one that it holds");
+      depth[d] = depth[p]+1;
+      const auto far = jump_[p];
+      jump_[d] = depth[p]-depth[far]==depth[far]-depth[jump_[far]] ? jump_[far] : p;
+    }
+  }
+
+  template<class dep_t>
+  explicit HolderOfCell(const std::vector<dep_t> &deps) : HolderOfCell(parents_of(deps), sills_of(deps)) {}
+
+  //The holder of a cell at `elevation` whose leaf depression is `leaf`, or OCEAN
+  dh_label_t operator()(dh_label_t leaf, const elev_t elevation) const {
+    while(leaf!=OCEAN && elevation>sill_[leaf]){
+      const auto far = jump_[leaf];
+      leaf = far!=OCEAN && elevation>sill_[far] ? far : parent_[leaf];
+    }
+    return leaf;
+  }
+
+ private:
+  std::vector<dh_label_t> parent_;
+  std::vector<elev_t>     sill_;
+  std::vector<dh_label_t> jump_;
+
+  template<class dep_t>
+  static std::vector<dh_label_t> parents_of(const std::vector<dep_t> &deps){
+    std::vector<dh_label_t> parent(deps.size(), OCEAN);
+    for(std::size_t d=1;d<deps.size();d++)
+      parent[d] = deps[d].ocean_parent || deps[d].parent==NO_PARENT ? OCEAN : deps[d].parent;
+    return parent;
+  }
+  template<class dep_t>
+  static std::vector<elev_t> sills_of(const std::vector<dep_t> &deps){
+    std::vector<elev_t> sill(deps.size());
+    for(std::size_t d=0;d<deps.size();d++)
+      sill[d] = deps[d].out_elev;
+    return sill;
+  }
+};
+
 template<class elev_t>
 void CalculateMarginalVolumes(DepressionHierarchy<elev_t> &deps, const Array2D<elev_t> &dem, const Array2D<dh_label_t> &label);
 
@@ -1075,9 +1145,11 @@ void CalculateMarginalVolumes(
 
   RDLOG_PROGRESS<<"p Calculating depression marginal volumes...";
 
+  const HolderOfCell<elev_t> holder(deps);
+
   //Get the marginal depression cell counts and total elevations
   progress.start(dem.size());
-  #pragma omp parallel default(none) shared(progress,deps,dem,label)
+  #pragma omp parallel default(none) shared(progress,deps,dem,label,holder)
   {
     std::vector<uint32_t> cell_counts     (deps.size(), 0);
     std::vector<double>   total_elevations(deps.size(), 0);
@@ -1085,11 +1157,7 @@ void CalculateMarginalVolumes(
     #pragma omp for
     for(unsigned int i=0;i<dem.size();i++){
       ++progress;
-      const auto my_elev = dem(i);
-      auto clabel        = label(i);
-
-      while(clabel!=OCEAN && my_elev>deps.at(clabel).out_elev)
-        clabel = deps[clabel].parent;
+      const auto clabel = holder(label(i), dem(i));
 
       if(clabel==OCEAN)
         continue;

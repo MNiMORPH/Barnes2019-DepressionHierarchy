@@ -125,11 +125,10 @@ template<class dep_t>
 void CalculateNetworkVolumes(const SurfaceNetwork &net, NetworkHierarchy<dep_t> &h){
   auto &deps = h.deps;
   h.final_label.resize(net.cells());
+  const HolderOfCell<float> holder(deps);
   for(std::size_t c=0;c<net.cells();c++){
     const auto z = net.elevation[c];
-    auto l       = h.label[c];
-    while(l!=OCEAN && z>deps[l].out_elev)
-      l = deps[l].ocean_parent ? OCEAN : deps[l].parent;
+    const auto l = holder(h.label[c], z);
     h.final_label[c] = l;
     if(l==OCEAN)
       continue;
