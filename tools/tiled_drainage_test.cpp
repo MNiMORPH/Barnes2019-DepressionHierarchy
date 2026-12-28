@@ -100,7 +100,7 @@ TEST_CASE("C. A flat that winds through every tile is decided at its far end"){
                         "955555555533",
                         "999999999999"});
   check_all_cuts(m);
-  CHECK(tiled_pits(m, every(1,m.W))[1*m.W+1]==5u*m.W+11);  // its first cell goes to the hollow at its other end
+  CHECK(tiled_pits(m, every(1,m.W))[1*m.W+1]==5u*m.W+10);  // its first cell goes to the hollow at its other end
 }
 
 TEST_CASE("C. A floor across tiles is one depression, and distant ground drains to it"){
@@ -110,7 +110,7 @@ TEST_CASE("C. A floor across tiles is one depression, and distant ground drains 
                         "~9999999999~"});
   check_all_cuts(m);
   const auto pits = tiled_pits(m, every(1,m.W));
-  CHECK(pits[1*m.W+2]==2u*m.W+7);
+  CHECK(pits[1*m.W+2]==1u*m.W+5);
 }
 
 int main(int argc, char **argv){

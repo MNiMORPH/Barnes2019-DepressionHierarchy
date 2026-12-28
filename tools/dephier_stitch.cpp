@@ -184,7 +184,7 @@ int main(int argc, char **argv){
 
   // ---- DEBUG: compare the tiled outlet set fed to ConstructHierarchyAndVolumes against SERIAL's own outlets ----
   // Set DH_AUDIT_VS_SERIAL=1. ConstructHierarchy's outlet sort (dephier.hpp:660) is fully deterministic on the outlet
-  // SET (out_elev -> beyond_elev -> out_cell -> endpoint pit cells), so if the tiled build feeds the SAME outlets serial
+  // SET (out_elev -> beyond_elev -> out_cell -> onto_cell), so if the tiled build feeds the SAME outlets serial
   // does, it reproduces serial's tree exactly. This audits that: a fresh serial FloodAndAssignDepressions's outlets vs the
   // tiled `outlets`, keyed namespace-free by the endpoint depressions' pit cells. A differing out_cell on a
   // shared pair (same out_elev) is a TIE the tiled outlet re-derivation broke differently than serial's

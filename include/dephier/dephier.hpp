@@ -424,9 +424,11 @@ void FloodAndAssignDepressions(
   RDLOG_TIME_USE<<"t Pit cells found in = "<<progress.time_it_took()<<" s";
 
   //Since the above runs in parallel, the ordering of the seed cells is
-  //nondeterministic. Let's fix that.
-  std::sort(ocean_seeds.begin(), ocean_seeds.end());
-  std::sort(land_seeds.begin(), land_seeds.end());
+  //nondeterministic. Let's fix that. Of equals the queue takes the lowest cell number
+  //first, from the end of a list that it sorts (radix_heap.hpp). Adding the highest
+  //first leaves it little to sort.
+  std::sort(ocean_seeds.begin(), ocean_seeds.end(), std::greater<>());
+  std::sort(land_seeds.begin(), land_seeds.end(), std::greater<>());
 
   //The priority queue ensures that cells are visited in order from lowest to
   //highest. If two or more cells are of equal elevation then the one reached
@@ -677,21 +679,16 @@ void ConstructHierarchy(
   timer_dephier.start();
 
   //Sort outlets in order from lowest to highest. Takes O(N log N) time. Ties are
-  //broken by label-namespace-independent keys -- the ground beyond the sill, the outlet
-  //cell (both in the order of the sills, sill.hpp), then the endpoint depressions' pit
-  //cells -- so the hierarchy is deterministic
-  //regardless of the order in which outlets were discovered (which differs between a
-  //serial and a distributed build). At a triple junction several outlets share the
-  //same out_elev and out_cell, and the pit-cell key gives them a canonical order. This is
-  //what lets a distributed build reproduce the serial tree exactly.
-  std::sort(outlets.begin(), outlets.end(), [&depressions](const Outlet<elev_t> &a, const Outlet<elev_t> &b){
+  //broken by the order of the sills (sill.hpp): the ground beyond, then the cells at the
+  //rim. These do not depend on how depressions are labeled or on the order in which
+  //outlets were discovered, which differ between a serial and a distributed build. This is
+  //what lets a distributed build reproduce the serial tree exactly. Outlets of different
+  //depressions into one and the same cell remain. Their order makes no difference to the
+  //tree, only to the numbers that its meta-depressions get.
+  std::sort(outlets.begin(), outlets.end(), [](const Outlet<elev_t> &a, const Outlet<elev_t> &b){
     if(a.sill<b.sill) return true;
     if(b.sill<a.sill) return false;
-    const auto ka = std::minmax(depressions[a.from].pit_cell, depressions[a.to].pit_cell);
-    const auto kb = std::minmax(depressions[b.from].pit_cell, depressions[b.to].pit_cell);
-    if(ka.first !=kb.first ) return ka.first <kb.first;
-    if(ka.second!=kb.second) return ka.second<kb.second;
-    return depressions[a.from].pit_cell<depressions[b.from].pit_cell; //The two directions of one pair
+    return a.from<b.from;
   });
 
   //TODO: For debugging

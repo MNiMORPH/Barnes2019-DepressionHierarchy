@@ -179,9 +179,11 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
   PriorityQueue<float> pq;
   using Place = FloodPlace<float>;
 
-  //The ocean cells that border land, then the pits, then the exits
+  //The ocean cells that border land, then the pits, then the exits. From the last
+  //cell to the first, because of equals the queue takes the lowest number first, from the
+  //end of a list that it sorts: so there is little to sort.
   std::size_t ways_out = 0;
-  for(std::size_t c=0;c<n;c++){
+  for(std::size_t c=n;c-->0;){
     if(!net.ocean[c])
       continue;
     for(const auto b: net.neighbors_of(c))
@@ -192,7 +194,7 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
       }
   }
   std::size_t pits = 0;
-  for(std::size_t c=0;c<n;c++){
+  for(std::size_t c=n;c-->0;){
     if(net.ocean[c])
       continue;
     bool has_lower = net.exit_kind[c]!=NO_EXIT && net.exit_level[c]<=z[c];
@@ -203,7 +205,7 @@ NetworkHierarchy<dep_t> GetNetworkDepressionHierarchy(const SurfaceNetwork &net)
     pq.emplace(z[c], Place::unreached_pit(c, z[c]));
     pits++;
   }
-  for(std::size_t c=0;c<n;c++)
+  for(std::size_t c=n;c-->0;)
     if(!net.ocean[c] && net.exit_kind[c]!=NO_EXIT){
       pq.emplace(net.exit_level[c], Place::exit_at(c, net.exit_level[c]));
       ways_out++;

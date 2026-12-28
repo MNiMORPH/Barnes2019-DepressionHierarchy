@@ -12,12 +12,14 @@
 //  2. `beyond_elev`: of sills at one elevation, it goes over the one with the lower
 //     ground beyond. A flat is one place, as it is in the flood (flood_order.hpp): where
 //     the water comes to a flat, the ground beyond is the lowest ground beside that flat.
-//  3. `out_cell`: of sills that agree in both, the one with the lower cell number.
-//     This is a matter of position, not of physics. In row-major order it does not
-//     depend on the box the terrain was cut out with, on the tiling, or on the order
-//     in which the flood arrived.
-//The sort in ConstructHierarchy adds the pit cells of the two depressions, for
-//crossings between different pairs that agree in all three.
+//  3. POSITION, where the ground does not decide: of sills that agree in both, the one
+//     whose rim cell, `out_cell`, has the lower number, and then the one whose cell
+//     beyond, `onto_cell`, has. In row-major order that is the cell farther north, and
+//     then farther west. It does not depend on the box the terrain was cut out with, on
+//     the tiling, or on the order in which the flood arrived.
+//Position is a convention. On ground that is the same on both sides nothing but a
+//convention can choose. Two ways out of one depression that agree in all of this lead to
+//the same cell. The pits of the depressions play no part.
 //
 //Between ways out of DIFFERENT depressions the first key alone has a meaning: the lower
 //one is reached first. ConstructHierarchy uses the others only for the choice that each
@@ -31,6 +33,8 @@
 //has just left.
 #pragma once
 
+#include <limits>
+
 namespace richdem::dephier {
 
 template<class elev_t, class cell_t>
@@ -38,14 +42,16 @@ struct Sill {
   elev_t out_elev;    //Elevation that the water must reach to cross
   elev_t beyond_elev; //Elevation of the ground it comes to when it has crossed
   cell_t out_cell;    //The cell it stands on when it crosses
+  cell_t onto_cell;   //The cell of the depression beyond that it comes to first
 
   friend bool operator<(const Sill &a, const Sill &b){
     if(a.out_elev   !=b.out_elev   ) return a.out_elev   <b.out_elev;
     if(a.beyond_elev!=b.beyond_elev) return a.beyond_elev<b.beyond_elev;
-    return a.out_cell<b.out_cell;
+    if(a.out_cell   !=b.out_cell   ) return a.out_cell   <b.out_cell;
+    return a.onto_cell<b.onto_cell;
   }
   friend bool operator==(const Sill &a, const Sill &b){
-    return a.out_elev==b.out_elev && a.beyond_elev==b.beyond_elev && a.out_cell==b.out_cell;
+    return a.out_elev==b.out_elev && a.beyond_elev==b.beyond_elev && a.out_cell==b.out_cell && a.onto_cell==b.onto_cell;
   }
 };
 
@@ -62,16 +68,17 @@ Sill<elev_t,cell_t> SillCrossed(
   const elev_t onward_of_to
 ){
   if(elev_from>elev_to)
-    return {elev_from, elev_to, from};
-  return {elev_to, onward_of_to, (elev_from==elev_to && from<to) ? from : to};
+    return {elev_from, elev_to, from, to};
+  return {elev_to, onward_of_to, (elev_from==elev_to && from<to) ? from : to, to};
 }
 
 //Water leaves over an exit beside `cell`: a way out that acts as an ocean cell at `level`
 //would (network_hierarchy.hpp). There is no cell outside to name, so the sill is `cell`
-//whether its ground or the level is the higher.
+//whether its ground or the level is the higher, and by position the outside comes after
+//any cell.
 template<class elev_t, class cell_t>
 Sill<elev_t,cell_t> SillAtExit(const elev_t elev, const cell_t cell, const elev_t level){
-  return {elev>level ? elev : level, level, cell};
+  return {elev>level ? elev : level, level, cell, std::numeric_limits<cell_t>::max()};
 }
 
 //Keep, for each pair of depressions and direction, the first sill that water crosses.

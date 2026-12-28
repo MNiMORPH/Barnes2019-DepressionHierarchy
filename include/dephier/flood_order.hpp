@@ -5,7 +5,7 @@
 //  2. exits, where water leaves a network (network_hierarchy.hpp), and then ocean cells: both are
 //     ground at the very elevation that is being taken, with nothing lower known beyond;
 //  3. pits that it has not reached.
-//What is still equal goes by cell number, the highest first.
+//What is still equal goes by position, the lowest cell number first, as at a sill (sill.hpp).
 //
 //So where several waters come to a flat, it goes with the one that has the lowest ground beside it, as a
 //full depression does at its sill (sill.hpp). This says which depression the flat belongs to. How water
@@ -47,7 +47,7 @@ struct FloodPlace {
   bool operator<(const FloodPlace &o) const {
     if(kind!=o.kind) return kind<o.kind;
     if(from!=o.from) return o.from<from;
-    return cell<o.cell;
+    return o.cell<cell;
   }
 };
 

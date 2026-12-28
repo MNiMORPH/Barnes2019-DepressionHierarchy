@@ -443,6 +443,34 @@ TEST_CASE("E. A flat rim is one place: the ground beyond it is the lowest beside
   }
 }
 
+TEST_CASE("E. Where the ground ties, position decides, by the same rule at saddles and flats: the lower cell number"){
+  // The two sides differ in their pits alone, which must not matter. Turned round, the lower number is still the left.
+  for(int turned=0;turned<2;turned++){
+    CAPTURE(turned);
+    const auto in_order = [&](std::vector<float> z){ if(turned) std::reverse(z.begin(),z.end()); return z; };
+    const auto lake = dh::GetNetworkDepressionHierarchy(row_of(in_order({9,1,5,6,3,6,5,2,9}), Exit{S,0.0f}, Exit{B,0.0f}));
+    CHECK(lake.deps[lake.label[4]].geolink==lake.label[2]);
+    const auto flat = dh::GetNetworkDepressionHierarchy(row_of(in_order({9,1,4,6,6,6,6,6,4,2,9}), Exit{S,0.0f}, Exit{B,0.0f}));
+    for(int c=4;c<=6;c++) CHECK(flat.label[c]==flat.label[2]);
+  }
+}
+
+TEST_CASE("E. Two ways out over one rim cell: the cell just beyond decides, and not the pit"){
+  // 0: a lake at 3 m. 1: its rim, 6 m. 2 and 3: beyond it, 5 m each. Cell 2 leads to the pit at cell 5 and 3 to the one at 4.
+  dh::SurfaceNetwork net;
+  net.elevation  = {3,6,5,5,1,1};
+  net.area       = {1,1,1,1,1,1};
+  net.ocean      = {0,0,0,0,0,0};
+  net.exit_kind  = {none,none,none,none,B,S};
+  net.exit_level = {0,0,0,0,9,9};
+  const std::vector<Cells> beside = {{1},{0,2,3},{1,5},{1,4},{3},{2}};
+  net.first = {0};
+  for(const auto &b : beside){ net.neighbor.insert(net.neighbor.end(), b.begin(), b.end()); net.first.push_back(net.neighbor.size()); }
+  const auto h = dh::GetNetworkDepressionHierarchy(net);
+  CHECK(h.deps[h.label[0]].out_cell==1);
+  CHECK(h.deps[h.label[0]].geolink==h.label[2]);
+}
+
 TEST_CASE("E. Exits: the ground beyond is the exit's level"){
   spills_by({6,3,6}, Exit{S,1.0f}, Exit{B,2.0f}, S);
   spills_by({6,3,6}, Exit{S,2.0f}, Exit{B,1.0f}, B);

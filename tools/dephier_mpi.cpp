@@ -107,7 +107,7 @@ struct EdgeStrip {
 struct ResStrip{ std::vector<dh_label_t> label; std::vector<float> elev; std::vector<uint8_t> nodata; std::vector<float> onward;
                  template<class Ar> void serialize(Ar &ar){ ar(label,elev,nodata,onward); } };
 struct ORec    { dh_label_t from, to; OutVal sill;
-                 template<class Ar> void serialize(Ar &ar){ ar(from,to,sill.out_elev,sill.beyond_elev,sill.out_cell); } };
+                 template<class Ar> void serialize(Ar &ar){ ar(from,to,sill.out_elev,sill.beyond_elev,sill.out_cell,sill.onto_cell); } };
 
 // A rank's per-cell grid slices, gathered to rank 0 under real MPI so the FULL per-cell verification
 // (not just the tree) can run there. Array2D has no cereal serializer, so ship the raw row-major data
@@ -361,7 +361,7 @@ static void construct_hierarchy_and_volumes(RankCtx &ctx, std::map<OutKey,OutVal
       std::vector<dh::Outlet<float>> outlets;
       for(const auto &kv : outlet_db_dist)
         outlets.emplace_back(kv.first.first, kv.first.second,
-          dh::Sill<float,dh::flat_c_idx>{kv.second.out_elev, kv.second.beyond_elev, (dh::flat_c_idx)kv.second.out_cell});
+          dh::Sill<float,dh::flat_c_idx>{kv.second.out_elev, kv.second.beyond_elev, (dh::flat_c_idx)kv.second.out_cell, (dh::flat_c_idx)kv.second.onto_cell});
       dh::ConstructHierarchy<float>(Gdist, outlets);   // grid-free; grows Gdist with meta nodes
       const dh_label_t T = Gdist.size();
       tree_out_elev.resize(T); tree_parent.resize(T);

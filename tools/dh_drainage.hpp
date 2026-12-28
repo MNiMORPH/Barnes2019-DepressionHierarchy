@@ -6,7 +6,7 @@
 //   * A FLAT is a connected set of cells of one elevation that have no lower neighbor. The flood takes it whole, from
 //     one place. So a flat is decided ONCE: of all the places of its own elevation that touch it, it goes to the one
 //     that the flood takes first. If none touches it, it is the floor of a depression, and its pit is its
-//     highest-numbered cell.
+//     lowest-numbered cell.
 // So each cell has one place that it goes to next, and following these ends at a pit or in the ocean.
 //
 // ACROSS TILES. A tile (columns [x0,x1), all rows) holds its own cells and one column of its neighbors on each side,
@@ -142,11 +142,11 @@ class TileDrainage {
       else if(in_flat(i)){  next[i] = place[i].cell; if(next[i]==cell(x,y)) pits.push_back(next[i]); }
       else {
         // Cells of one flat are taken together. Between them the ground does not decide, and it makes no difference to the
-        // depression: the last by number.
+        // depression: the first by number.
         const FlatPlace *first = nullptr;
         neighbors(x,y,[&](int nx,int ny){                       // in ascending cell number
           const auto j = at(nx,ny);
-          if(z[j]!=lowest[i] || (first && place[j]<*first)) return;
+          if(z[j]!=lowest[i] || (first && !(*first<place[j]))) return;
           first=&place[j]; next[i]=cell(nx,ny); direction[i]=step(nx-x,ny-y);
         });
       }
