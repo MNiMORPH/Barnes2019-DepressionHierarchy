@@ -17,6 +17,7 @@
 // once tiling is introduced. This tool reports the depression-tree footprint
 // (nodes + bytes); outlet-graph counts come later, from the tiling step.
 
+#include "dh_read.hpp"
 #include <dephier/dephier.hpp>
 
 #include <richdem/common/Array2D.hpp>
@@ -41,7 +42,7 @@ int main(int argc, char **argv){
 
   try {
 
-  rd::Array2D<float> topo(in_name);
+  rd::Array2D<float> topo = ReadNorthUp(in_name);
 
   rd::Array2D<dh::dh_label_t> label   (topo.width(), topo.height(), dh::NO_DEP);
   rd::Array2D<rd::flowdir_t>  flowdirs(topo.width(), topo.height(), rd::NO_FLOW);

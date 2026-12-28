@@ -48,6 +48,14 @@ if(USE_GDAL AND GDAL_FOUND)
   add_executable(dephier_ties.exe tools/dephier_ties.cpp)
   target_link_libraries(dephier_ties.exe PRIVATE dephier richdem)
 
+  # Ties go by position, north and then west, so every program refuses a raster that is stored another way (tools/dh_read.hpp).
+  # These are one map with four georeferences.
+  add_test(NAME reads_north_up COMMAND dephier_ties.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/north_up.vrt -9999)
+  foreach(way south_first east_first rotated)
+    add_test(NAME refuses_${way} COMMAND dephier_ties.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases/not_north_up_${way}.vrt -9999)
+    set_tests_properties(refuses_${way} PROPERTIES PASS_REGULAR_EXPRESSION "is not north-up")
+  endforeach()
+
   add_executable(dephier_flat_extent.exe tools/dephier_flat_extent.cpp)
   target_link_libraries(dephier_flat_extent.exe PRIVATE dephier richdem)
 

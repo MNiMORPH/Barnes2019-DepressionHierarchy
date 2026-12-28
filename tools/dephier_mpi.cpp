@@ -26,6 +26,7 @@
 #include "dh_drainage.hpp"    // TileDrainage, JoinFlats/Drainage (shared with the stitch)
 #include "dh_flats.hpp"       // ResolveFlatFlowdirs[_*]        (shared with the stitch)
 #include "dh_outlets.hpp"     // OutletDB / outlet_scan_*         (shared with the stitch, ENH-5)
+#include "dh_read.hpp"       // ReadNorthUp
 
 #include <dephier/dephier.hpp>
 #include <cereal/types/utility.hpp>
@@ -439,7 +440,7 @@ int main(int argc, char **argv){
   const std::string in_name     = argv[1];
   const float       ocean_level = std::stod(argv[2]);
 
-  rd::Array2D<float> full(in_name);
+  rd::Array2D<float> full = ReadNorthUp(in_name);
   const int W = full.width(), H = full.height();
 
   std::vector<int> bounds = {0};

@@ -6,6 +6,7 @@
 //   flats:   each connected level area with no lower neighbor, by the places that touch it.
 //   slopes:  each other cell, by its lowest neighbors.
 // Many of them say that the elevations are too coarse to tell where the water goes there.
+#include "dh_read.hpp"
 #include <dephier/dephier.hpp>
 #include <richdem/common/Array2D.hpp>
 
@@ -23,7 +24,7 @@ int main(int argc, char **argv){
     std::cout<<"Syntax: "<<argv[0]<<" <Input DEM> <Ocean Level>\n";
     return -1;
   }
-  const rd::Array2D<float> dem(argv[1]);
+  const rd::Array2D<float> dem = ReadNorthUp(argv[1]);
   const float ocean_level = std::stof(argv[2]);
   const int W=dem.width(), H=dem.height();
   rd::Array2D<dh::dh_label_t> label(W,H,dh::NO_DEP);

@@ -1,5 +1,7 @@
 #include <dephier/dephier.hpp>
 
+#include "../tools/dh_read.hpp"
+
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/gdal.hpp>
 
@@ -26,7 +28,7 @@ int main(int argc, char **argv){
 
   rd::Timer timer_io;
   timer_io.start();
-  rd::Array2D<float> topo(in_name);   //Recharge (Percipitation minus Evapotranspiration)
+  rd::Array2D<float> topo = ReadNorthUp(in_name);
   timer_io.stop();
 
   std::cout<<"m Data width  = "<<topo.width ()<<std::endl;

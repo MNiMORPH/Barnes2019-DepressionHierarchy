@@ -1,5 +1,7 @@
 #include <dephier/dephier.hpp>
 
+#include "../tools/dh_read.hpp"
+
 #include <richdem/common/Array2D.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
 #include <richdem/depressions/Zhou2016.hpp>
@@ -28,7 +30,7 @@ int main(int argc, char **argv){
 
   rd::Timer timer_io;
   timer_io.start();
-  const rd::Array2D<float> topo_orig(in_name);
+  const rd::Array2D<float> topo_orig = ReadNorthUp(in_name);
   timer_io.stop();
   std::cout<<"IO time = "<<timer_io.accumulated()<<" s"<<std::endl;
 

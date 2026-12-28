@@ -15,6 +15,7 @@
 #include "dh_drainage.hpp"   // DrainTiles                  (shared with tools/dephier_mpi.cpp)
 #include "dh_flats.hpp"      // ResolveFlatFlowdirs[_*]   (shared with tools/dephier_mpi.cpp)
 #include "dh_outlets.hpp"    // OutletDB / outlet_scan_*    (shared with tools/dephier_mpi.cpp, ENH-5)
+#include "dh_read.hpp"       // ReadNorthUp
 
 #include <dephier/dephier.hpp>
 #include <richdem/common/Array2D.hpp>
@@ -154,7 +155,7 @@ int main(int argc, char **argv){
   const std::string in_name     = argv[1];
   const float       ocean_level = std::stod(argv[2]);
 
-  rd::Array2D<float> full(in_name);
+  rd::Array2D<float> full = ReadNorthUp(in_name);
 
   std::vector<int> bounds = {0};
   {
