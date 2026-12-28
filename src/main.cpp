@@ -64,7 +64,8 @@ int main(int argc, char **argv){
     }
   }
 
-  label.projection = topo.projection;
+  label.projection   = topo.projection;
+  label.geotransform = topo.geotransform;
   label.saveGDAL(out_name+"-label.tif");
 
   timer_io.stop();
