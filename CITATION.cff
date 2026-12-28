@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the article below."
+title: "Depression Hierarchy"
+type: software
+authors:
+  - family-names: Barnes
+    given-names: Richard
+  - family-names: Callaghan
+    given-names: Kerry L.
+  - family-names: Wickert
+    given-names: Andrew D.
+license: MIT
+preferred-citation:
+  type: article
+  title: "Computing water flow through complex landscapes – Part 2: Finding hierarchies in depressions and morphological segmentations"
+  authors:
+    - family-names: Barnes
+      given-names: Richard
+    - family-names: Callaghan
+      given-names: Kerry L.
+    - family-names: Wickert
+      given-names: Andrew D.
+  journal: "Earth Surface Dynamics"
+  volume: 8
+  start: 431
+  end: 445
+  year: 2020
+  doi: 10.5194/esurf-8-431-2020
