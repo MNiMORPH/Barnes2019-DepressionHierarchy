@@ -2,8 +2,10 @@
 
 **STATUS: COMPLETE** (2026-12-26, branch `network-hierarchy`; local, not pushed)
 
-**The commit to vendor: `fbe39f56`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`,
-`c7e31fb7`, and `c9d94bee`. Seven headers, as before. It gives the same hierarchy as `c9d94bee`.
+**The commit to vendor: `53b0dd98`** (Andy settled the last rule on 2026-12-28.) It replaces `114326d`, `8d10030b`,
+`c7e31fb7`, `c9d94bee`, and `fbe39f56`, which is the tag `geographic-tie-rule`. Seven headers, as before. It gives the same
+hierarchy as `c9d94bee`, but where the ground has negative zero or NaN: see `DH_REVIEW_REPORT.md`, which also has one
+finding that is still open.
 
 **The rules.** Three come from the ground:
 

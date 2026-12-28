@@ -1,6 +1,6 @@
 # Handoff: check the depression hierarchy before a final version
 
-**STATUS: OPEN** (2026-12-28). From the session that wrote the code to a new one on another model.
+**STATUS: ANSWERED** by `DH_REVIEW_REPORT.md` (2026-12-28). From the session that wrote the code to a new one on another model.
 
 ## The task
 
