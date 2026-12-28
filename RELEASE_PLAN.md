@@ -59,7 +59,7 @@ as the 2019 manuscript's with notes of this work on top.
 | 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | do now: task 2g |
 | 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 |
 | 7 | ties by the lower pit | a record of what was tried | close as not planned |
-| 8 | should a record hold the water that is in it (`water_vol`)? | asked of Callaghan and Barnes, 2026-12-28 | milestone 2.0 (set) |
+| 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name; Andy will bring it to the others | milestone 2.0 (set) |
 
 Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
 
