@@ -32,6 +32,13 @@ target_compile_features(tiled_drainage_test.exe PRIVATE cxx_std_20)
 target_compile_definitions(tiled_drainage_test.exe PRIVATE RICHDEM_NO_PROGRESS)
 add_test(NAME tiled_drainage COMMAND tiled_drainage_test.exe ${CMAKE_CURRENT_SOURCE_DIR}/test_cases)
 
+# The counts of choices that the ground leaves to position (tools/dh_by_position.hpp reports them). Also without GDAL.
+add_executable(by_position_test.exe tools/by_position_test.cpp submodules/richdem/src/richdem.cpp)
+target_include_directories(by_position_test.exe PRIVATE include submodules/richdem/include)
+target_compile_features(by_position_test.exe PRIVATE cxx_std_20)
+target_compile_definitions(by_position_test.exe PRIVATE RICHDEM_NO_PROGRESS)
+add_test(NAME by_position COMMAND by_position_test.exe)
+
 if(USE_GDAL AND GDAL_FOUND)
   add_executable(dephier.exe src/main.cpp)
   target_link_libraries(dephier.exe PRIVATE dephier richdem)

@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -184,6 +185,43 @@ class TileDrainage {
       const auto end = follow(cell(x,y));
       label[at(x,y)] = owned(end%W) ? label[at(end)] : answers[std::lower_bound(asks.begin(),asks.end(),end)-asks.begin()];
     }
+  }
+
+  // WHERE POSITION DECIDED which depression a cell drains to, because its lowest ways lead to different ones and the
+  // ground does not tell them apart. After finish(), and only of a tile that is the whole map: a cut flat's equal places
+  // can be in other tiles. A flat is decided once and counts once, however many cells it has.
+  struct ByPosition {
+    std::size_t slopes=0, slopes_open=0, flats=0, flats_open=0; // cells with lower ground beside them; flats; and those that position decided
+    std::vector<char> cell;                                     // per cell of the map: 0, SLOPE, or FLAT
+    static constexpr char SLOPE=1, FLAT=2;
+  };
+  ByPosition decided_by_position() const {
+    if(x0!=0 || x1!=W) throw std::runtime_error("decided_by_position: the tile is not the whole map");
+    ByPosition p;
+    p.cell.assign(z.size(), 0);
+    std::unordered_map<dh::flat_c_idx,bool> open;               // by flat
+    for(int y=0;y<H;y++) for(int x=0;x<W;x++){
+      const auto i = at(x,y);
+      if(ocean[i]) continue;
+      if(in_flat(i)){
+        bool &two = open.try_emplace(flat[i], false).first->second;
+        neighbors(x,y,[&](int nx,int ny){
+          const auto j = at(nx,ny);
+          two = two || (z[j]==z[i] && !in_flat(j) && own_place(nx,ny).ties_with(place[i]) && label[j]!=label[i]);
+        });
+        continue;
+      }
+      p.slopes++;
+      const FlatPlace *first = nullptr;
+      neighbors(x,y,[&](int nx,int ny){ const auto j=at(nx,ny); if(z[j]==lowest[i] && (!first || *first<place[j])) first=&place[j]; });
+      bool two = false;
+      neighbors(x,y,[&](int nx,int ny){ const auto j=at(nx,ny); two = two || (z[j]==lowest[i] && place[j].ties_with(*first) && label[j]!=label[i]); });
+      if(two){ p.slopes_open++; p.cell[i]=ByPosition::SLOPE; }
+    }
+    p.flats = open.size();
+    for(const auto &f: open) p.flats_open += f.second;
+    for(std::size_t i=0;i<z.size();i++) if(flat[i]!=NO_FLAT && open.at(flat[i])) p.cell[i]=ByPosition::FLAT;
+    return p;
   }
 
   dh::dh_label_t label_of(int x,int y) const { return label[at(x,y)]; }   // an own cell's leaf depression, or OCEAN

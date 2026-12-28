@@ -1,5 +1,6 @@
 #include <dephier/dephier.hpp>
 
+#include "../tools/dh_by_position.hpp"
 #include "../tools/dh_read.hpp"
 
 #include <richdem/common/Array2D.hpp>
@@ -47,9 +48,14 @@ int main(int argc, char **argv){
     }
   }
 
+  std::vector<char> ocean(label.size());
+  for(unsigned int i=0;i<label.size();i++)
+    ocean[i] = label(i)==dh::OCEAN;
+
   //Generate flow directions, label all the depressions, and get the hierarchy
-  //connecting them
-  auto deps = dh::GetDepressionHierarchy<float,rd::Topology::D8>(topo, label, flowdirs);
+  //connecting them, with the choices that the ground left to position
+  std::vector<dh::ChoiceByPosition<float>> by_position;
+  auto deps = dh::GetDepressionHierarchy<float,rd::Topology::D8>(topo, label, flowdirs, &by_position);
 
   timer_io.start();
 
@@ -67,6 +73,8 @@ int main(int argc, char **argv){
   label.projection   = topo.projection;
   label.geotransform = topo.geotransform;
   label.saveGDAL(out_name+"-label.tif");
+
+  ReportByPosition(topo, ocean, deps, by_position, out_name);
 
   timer_io.stop();
 
