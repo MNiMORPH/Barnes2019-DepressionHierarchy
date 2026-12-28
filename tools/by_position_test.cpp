@@ -1,8 +1,8 @@
 // by_position_test -- the counts of choices left to position (TileDrainage::decided_by_position and ChoiceByPosition) leave
 // none out, and mark none that the ground made.
 //
-// Turned by 180 degrees, a map has the same ground and the opposite order of positions. So what differs between the
-// hierarchy of a map and that of the turned map is what position decided:
+// Turned or mirrored, a map has the same ground and another order of positions. So what differs between the
+// hierarchy of a map and that of the same map in any of its seven other orientations is what position decided:
 //   A. a cell that goes to another depression is marked, or a place that it could go to next goes to another. So all
 //      changes start at marked places;
 //   B. where nothing is marked, the two hierarchies are the same;
@@ -45,7 +45,21 @@ static Built build(const Map &m){
   return b;
 }
 
-static Map turned(Map m){ std::reverse(m.z.begin(),m.z.end()); std::reverse(m.sea.begin(),m.sea.end()); return m; }
+// The map in one of its eight orientations: mirrored east to west (1), north to south (2), and its rows and columns
+// exchanged (4), in any combination. 3 is a half turn. to[c] is where cell c of the map is in the result.
+static Map oriented(const Map &m, const int way, std::vector<int> &to){
+  Map t; t.W = way&4 ? m.H : m.W; t.H = way&4 ? m.W : m.H;
+  t.z.resize(m.z.size()); t.sea.resize(m.sea.size()); to.resize(m.z.size());
+  for(int y=0;y<m.H;y++) for(int x=0;x<m.W;x++){
+    int tx = way&4 ? y : x, ty = way&4 ? x : y;
+    if(way&1) tx = t.W-1-tx;
+    if(way&2) ty = t.H-1-ty;
+    to[y*m.W+x] = ty*t.W+tx;
+    t.z[ty*t.W+tx] = m.z[y*m.W+x]; t.sea[ty*t.W+tx] = m.sea[y*m.W+x];
+  }
+  return t;
+}
+static Map turned(const Map &m){ std::vector<int> to; return oriented(m, 3, to); }
 
 static std::vector<int> around(const Map &m, int c){
   std::vector<int> n; const int x=c%m.W, y=c/m.W;
@@ -68,19 +82,22 @@ static auto shape(const Built &b, const std::vector<dh::dh_label_t> &leaf){
   return s;
 }
 
-TEST_CASE("A, B. Turned round, nothing changes but what is marked"){
-  std::mt19937 rng(11);
+TEST_CASE("A, B. In any of its eight orientations, nothing changes but what is marked"){
+  std::mt19937 rng(11), before(11);
   int same=0, merged=0, by_kind[4]={0,0,0,0}, marked_maps=0, changed_maps=0;
   long cells_changed=0;
-  for(int k=0;k<30000;k++){
-    CAPTURE(k);
+  for(int k=0;k<8000;k++) for(int way=1;way<8;way++){
+    if(way>1) rng=before;                                       // the same map again
+    before=rng;
+    CAPTURE(k); CAPTURE(way);
     Map m; m.W=2+rng()%14; m.H=2+rng()%14;
     const int levels=2+rng()%(k%2 ? 12 : 300), sea=5+rng()%60, block=1+rng()%3;
     std::vector<float> ground(1000); for(auto &g: ground) g=(float)(1+rng()%levels);
     for(int y=0;y<m.H;y++) for(int x=0;x<m.W;x++){ m.sea.push_back(rng()%sea==0); m.z.push_back(m.sea.back() ? 0 : ground[(y/block)*31+x/block]+(rng()%9==0)); }
     m.sea[0]=1; m.z[0]=0;
     if(std::count(m.sea.begin(),m.sea.end(),1)==(long)m.sea.size()) continue;
-    const auto a=build(m), b=build(turned(m));
+    std::vector<int> to;
+    const auto a=build(m), b=build(oriented(m, way, to));
     const int n=m.W*m.H;
 
     REQUIRE(a.deps.empty()==b.deps.empty());
@@ -88,9 +105,9 @@ TEST_CASE("A, B. Turned round, nothing changes but what is marked"){
     std::vector<dh::dh_label_t> leaf_a(a.deps.size()), leaf_b(b.deps.size(), 0);
     for(std::size_t d=0;d<a.deps.size();d++) leaf_a[d]=d;
     std::size_t leaves=0;
-    for(std::size_t d=1;d<a.deps.size();d++) if(a.deps[d].lchild==dh::NO_VALUE){ leaf_b.at(b.label[n-1-a.deps[d].pit_cell])=d; leaves++; }
+    for(std::size_t d=1;d<a.deps.size();d++) if(a.deps[d].lchild==dh::NO_VALUE){ leaf_b.at(b.label[to[a.deps[d].pit_cell]])=d; leaves++; }
 
-    const auto changed=[&](int c){ return leaf_b.at(b.label[n-1-c])!=a.label[c]; };
+    const auto changed=[&](int c){ return leaf_b.at(b.label[to[c]])!=a.label[c]; };
     bool any=false;
     for(int c=0;c<n;c++) if(changed(c)){
       any=true; cells_changed++;
@@ -118,7 +135,7 @@ TEST_CASE("A, B. Turned round, nothing changes but what is marked"){
     by_kind[0]+=a.cells.slopes_open>0; by_kind[1]+=a.cells.flats_open>0;
     for(const auto &s: a.sills) by_kind[s.of==Choice::Of::WAY_OUT ? 2 : 3]++;
   }
-  MESSAGE("unmarked maps ",same,", with merged depressions ",merged,"; marked ",marked_maps,", of which turning changes ",changed_maps,
+  MESSAGE("of 8,000 maps in 7 other orientations each: unmarked ",same,", with merged depressions ",merged,"; marked ",marked_maps,", of which the orientation changes ",changed_maps,
           "; cells changed ",cells_changed,"; maps with slopes ",by_kind[0],", flats ",by_kind[1],"; ways out ",by_kind[2],", rings ",by_kind[3]);
   CHECK(same>3000); CHECK(merged>1000); CHECK(cells_changed>10000);
   for(int i=0;i<3;i++) CHECK(by_kind[i]>1000);                  // rings are rare: see C
