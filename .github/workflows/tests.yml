@@ -1,0 +1,36 @@
+# Builds the depression hierarchy and runs every test: with GDAL and MPI (the programs, the tiled builds against serial),
+# and without GDAL (the library's own tests, which is all that a project using the headers needs).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  with-gdal-and-mpi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install GDAL and MPI
+        run: sudo apt-get update && sudo apt-get install -y libgdal-dev libopenmpi-dev openmpi-bin
+      - name: Configure
+        run: cmake -S . -B build -DUSE_GDAL=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Test
+        run: cd build && ctest -j 4 --output-on-failure
+
+  library-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Configure
+        run: cmake -S . -B build -DUSE_GDAL=OFF -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Test
+        run: cd build && ctest -j 4 --output-on-failure
