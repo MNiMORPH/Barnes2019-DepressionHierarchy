@@ -761,6 +761,15 @@ TEST_CASE("G. What is refused"){
     dh::ListedCells cells{{1, 0}, {0, 0}, {1.0f, 2.0f}, {1.0, 1.0}, {0, 0}};
     CHECK_THROWS(dh::NetworkOfCells(cells, [](int,int,float){ return Exit{S,0.0f}; }));
   }
+  SUBCASE("a caller of NetworkOfPlaces can ask whether its cells are numbered by position"){
+    using Places = std::vector<std::pair<int,int>>;                      // column, row
+    const auto by_position = [](const Places &p){ return dh::NumberedNorthThenWest(p.size(), [&](std::size_t c){ return p[c]; }); };
+    CHECK( by_position({{3,0}, {5,0}, {0,1}, {1,1}, {0,4}}));            // rows from the north, each from the west; gaps do not matter
+    CHECK(!by_position({{5,0}, {3,0}, {0,1}}));                          // a row from the east
+    CHECK(!by_position({{0,1}, {0,0}}));                                 // rows from the south
+    CHECK(!by_position({{0,0}, {0,0}}));                                 // a place twice
+    CHECK( by_position({}));
+  }
 }
 
 TEST_CASE("G. A caller's own fields travel with the records"){

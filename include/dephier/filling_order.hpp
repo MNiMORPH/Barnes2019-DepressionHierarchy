@@ -16,7 +16,11 @@
 //             westernmost: sill.hpp). Every cell of the leaf is here, those above its sill
 //             too. A cell that drains to the ocean without entering a depression is not.
 //  first      leaf d's cells are cell[first[d]] up to, not including, cell[first[d+1]]. A
-//             merged depression has none of its own: its cells are those of its leaves.
+//             merged depression has none of its own: its cells are those of its leaves, and
+//             its order is the same one over all of them together. So a caller merges the
+//             leaves' lists by elevation, takes cells of one elevation by cell number, and
+//             counts as one level the cells that are equal as numbers, whichever leaf each
+//             is in.
 //  new_level  1 where a cell begins a group: at a leaf's first cell, and where a cell is
 //             higher than the one before it. Equal means equal as numbers, as in the
 //             hierarchy's own rules, and with no tolerance. 0.0 and -0.0 are equal.

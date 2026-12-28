@@ -34,6 +34,23 @@ struct Exit {
   float       level = 0; //m
 };
 
+//WHETHER CELLS ARE NUMBERED BY POSITION: from north to south (rows y, counted from the north),
+//and along each row from west to east (columns x). Ties go by cell number, which means the
+//northernmost and then the westernmost only for cells numbered so (sill.hpp). NetworkOfCells
+//refuses another order. NetworkOfPlaces takes any, and a hierarchy of it is still a right
+//one: a caller that means its ties to go by position asserts this of its own cells.
+//`place(c)` is cell c's column and row.
+template<class PlaceOf>
+bool NumberedNorthThenWest(const std::size_t cells, const PlaceOf &place){
+  for(std::size_t c=1;c<cells;c++){
+    const auto [x0,y0] = place(c-1);
+    const auto [x1,y1] = place(c);
+    if(!(y0<y1 || (y0==y1 && x0<x1)))
+      return false;
+  }
+  return true;
+}
+
 //THE NEIGHBORS AND EXITS OF RECTANGULAR CELLS, however they are numbered: cell c is at
 //place(c) (its column and row), and at(x,y) is the number of the cell at a place, or -1
 //where the network has none. A cell whose own place at() does not know is not part of the
@@ -105,9 +122,8 @@ SurfaceNetwork NetworkOfCells(ListedCells cells, const Outside &outside){
   const std::size_t n = x.size();
   if(y.size()!=n || cells.elevation.size()!=n || cells.area.size()!=n || cells.ocean.size()!=n)
     throw std::runtime_error("network of cells: the lists differ in length");
-  for(std::size_t c=1;c<n;c++)
-    if(!(y[c-1]<y[c] || (y[c-1]==y[c] && x[c-1]<x[c])))
-      throw std::runtime_error("network of cells: the cells are not in the raster's order, or one is listed twice");
+  if(!NumberedNorthThenWest(n, [&](const std::size_t c){ return std::pair{x[c], y[c]}; }))
+    throw std::runtime_error("network of cells: the cells are not in the raster's order, or one is listed twice");
 
   //Where each row starts in the list, so that a cell is looked for in its own row
   const int top  = n ? y.front() : 0;
