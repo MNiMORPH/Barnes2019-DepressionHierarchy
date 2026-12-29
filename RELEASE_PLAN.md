@@ -77,7 +77,7 @@ Each with a test that failed first. None changes a hierarchy.
 | d | `run_tests.sh` called `./a.out` and checked nothing. | **done** (`dcdd97f` and before): it builds and runs `ctest` |
 | e | The four notes with questions that the first authors left in `dephier.hpp`. | **left as they are**: they are the authors' own, and theirs to answer or remove |
 | f | A raster build in double precision. | **done**: the same hierarchy as in single, on 29 maps |
-| g | RichDEM from upstream (issue 5). | **done locally** (`42fa660`): the submodule is at upstream's `f75510f`. Upstream had changed `Array2D::iToxy`; the two calls here are gone, so the headers build with both. A fresh clone fetches it. Issue 5 can be closed once this is pushed |
+| g | RichDEM from upstream (issue 5). | **done locally** (`42fa660`): the submodule is at upstream's `f75510f`. Upstream had changed `Array2D::iToxy`; the two calls here are gone. A fresh clone fetches it. Issue 5 can be closed once this is pushed. **Then moved to RichDEM `v3.0.0rc1`** (2026-12-29, below) |
 | h | The cell lists (below). | **done** |
 | i | From WTM's notes: a check that a network's cells are numbered by position. | **done** (`edd1bc0`): `NumberedNorthThenWest` |
 
@@ -172,6 +172,28 @@ What WTM would need before it could take a parallel depression hierarchy as a de
 **WTM will use this repository directly, and not a copy of its headers** (Andy, 2026-12-28). What that needed here is in: another
 project can take this one in with `add_subdirectory` and gets the headers alone, with its own RichDEM (task 2c, and a test of
 it). The headers build against the RichDEM that WTM has now and against upstream's. The headers as of `355541e5`.
+
+**RichDEM 3 (2026-12-29, at Andy's word).** The submodule is at upstream's `v3.0.0rc1` (`bf0ba12`), and the code here is
+ported to it: lower-case header names, the new names of `Array2D`'s methods, `read_raster` and `write_raster` in place of
+`Array2D`'s own reading and writing, `get_flat_mask` and `resolve_flats_flowdirs_barnes2014` in place of
+`resolve_flats_barnes` and `d8_flow_flats`. The headers no longer build with RichDEM 2. Checked on the ported code:
+
+| check | result |
+|---|---|
+| `ctest`, Release | 59 of 59 |
+| `ctest`, Debug with the address and undefined-behavior sanitizers | 59 of 59 (the 8 MPI tests with the leak check off: the leaks reported are in `MPI_Init`, in the MPI library) |
+| `ctest` with `-DUSE_GDAL=OFF` | 6 of 6 |
+| `dephier.exe` before the port (RichDEM `f75510f`) and after, on 75 maps: the fixtures, Corsica, 24 random maps, 3 maps of plain relief, 10 hard grids, Minneopa at three roundings, and the two maps of 12 million cells | every file written is the same: the graph, the labels with their georeference and NoData value, the map and the table of what position decided. The printed text differs in times alone |
+| `once.sh`, stitch and MPI against serial | 377 of 377 each |
+| `hard.py` | 1,560 runs, all exit 0 |
+| Minneopa at three roundings and the two maps of 12 million cells, in 8 tiles, stitch and MPI | all match serial, flow directions included |
+| `tools/before_release.sh` | 0 of 281,125 maps fail |
+
+Not rerun on the ported code: the map of 100 million cells, and the thread sanitizer. Not measured: how far RichDEM 3's new
+D8 rule changes the directions that the tiled programs give to flats. **What it costs WTM:** WTM builds these headers
+with its own RichDEM, a RichDEM 2 (`4308687`), so its next step to these headers needs RichDEM 3 at the same time, and
+with it RichDEM 3's Fill-Spill-Merge. RichDEM's own tests are kept out of this build (`set(WITH_TESTS OFF)`): left on, its
+test joined `ctest` here without being built.
 
 **WTM's notes on this repository** are in `HANDOFF_WTM_REVIEW_2026-12-28.md`. Taken up: a check of the numbering
 (`NumberedNorthThenWest`), one RichDEM for a parent project, and the order of a merged depression's cells stated in

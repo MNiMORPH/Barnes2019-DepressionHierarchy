@@ -32,7 +32,13 @@ See "Moving from 1.0" below.
 - **The pit of a flat floor is its northernmost cell**, and of those the westernmost.
 - `Outlet` holds a `Sill` (the level, the ground beyond, the rim cell, the cell beyond) and has a direction. Only code that
   calls the parts of the build sees it.
-- RichDEM comes from upstream again (`r-barnes/richdem` at `f75510f`).
+- **RichDEM 3 is required** (`r-barnes/richdem` at `v3.0.0rc1`, from upstream again). RichDEM 3 renames its headers and the
+  methods of `Array2D`, and takes reading and writing of rasters out of `Array2D`, so the headers here no longer build with
+  RichDEM 2, and a project that uses them moves to RichDEM 3 with them. The hierarchy does not change by it: on 75 maps, up
+  to 12 million cells, every file that `dephier.exe` writes is the same before and after.
+- The flow directions that the tiled programs give to flats start from RichDEM's D8 directions, and those changed in
+  RichDEM 3: a cell now drains to its steepest neighbor and not its lowest, and into a NoData neighbor first. The tiled
+  programs still agree with the same code run on the whole map.
 - The elevation type is tested in single and in double precision.
 
 ### Faster

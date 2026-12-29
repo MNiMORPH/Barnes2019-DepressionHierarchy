@@ -102,7 +102,8 @@ Afterwards, compile:
 Run the tests with `ctest` in that folder, or build and test in one step with `./run_tests.sh` from the top of the repository.
 
 To use the library in another CMake project, take this repository in with `add_subdirectory` and link the target `dephier`.
-Only the headers come with it; the project provides RichDEM.
+Only the headers come with it; the project provides RichDEM, version 3 or later (this repository builds and tests with
+`v3.0.0rc1`, its submodule).
 
 Run with:
 
