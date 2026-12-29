@@ -33,6 +33,8 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 find_package(GDAL)
 
+# RichDEM's own unit tests are its own to run: left on, they would join this project's tests without being built.
+set(WITH_TESTS OFF)
 add_subdirectory(submodules/richdem EXCLUDE_FROM_ALL)
 
 include_directories(submodules)
