@@ -36,7 +36,8 @@ as the 2019 manuscript's with notes of this work on top.
   72 commits past `v1.0` with no tag of its own.
 - **Version 2.0 comes later** and takes what would break calling code. Its issues carry the milestone `2.0`.
 - **Stored water in the records (`water_vol`) is a question for Callaghan and Barnes**: issue 8, milestone 2.0. It stays as it is
-  in 1.1.
+  in 1.1. Barnes agrees to taking it out (told by Andy, 2026-12-29), and notes that Fill-Spill-Merge would then need some
+  rewriting, since it is what writes and reads that field. So this is work for 2.0 in two repositories, not one.
 - **The distributed build goes out as the two command-line programs that it is**, though that is not needed at once.
 - **The open issues are gone through before the release** (table below).
 - **Authors: Barnes, Callaghan, Wickert.** The history of the repository names no one else.
@@ -60,7 +61,7 @@ as the 2019 manuscript's with notes of this work on top.
 | 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 (**set**) |
 | 7 | ties by the lower pit | a record of what was tried | **closed** as not planned |
 | 9 | a network caller without the raster code: the core apart from the raster front end | from WTM's notes | milestone 2.0 (set) |
-| 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name; Andy will bring it to the others | milestone 2.0 (set) |
+| 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name. Barnes agrees to taking it out (told by Andy, 2026-12-29); Fill-Spill-Merge needs rewriting with it. Not written on the issue | milestone 2.0 (set) |
 
 Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
 
@@ -174,7 +175,7 @@ it). The headers build against the RichDEM that WTM has now and against upstream
 
 **WTM's notes on this repository** are in `HANDOFF_WTM_REVIEW_2026-12-28.md`. Taken up: a check of the numbering
 (`NumberedNorthThenWest`), one RichDEM for a parent project, and the order of a merged depression's cells stated in
-`filling_order.hpp`. For version 2.0, and Andy's to decide: `water_vol` out of the record (issue 8; WTM is for it), and the
+`filling_order.hpp`. For version 2.0, and Andy's to decide: `water_vol` out of the record (issue 8; WTM is for it, and so is Barnes), and the
 network's core split from the raster front end, so that a caller on a network needs no RichDEM at all. WTM asks for no split
 of flats and no tolerance, and does not need the tiled build at its present sizes.
 
