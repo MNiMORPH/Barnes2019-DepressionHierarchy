@@ -195,6 +195,21 @@ with its own RichDEM, a RichDEM 2 (`4308687`), so its next step to these headers
 with it RichDEM 3's Fill-Spill-Merge. RichDEM's own tests are kept out of this build (`set(WITH_TESTS OFF)`): left on, its
 test joined `ctest` here without being built.
 
+**Pull requests to RichDEM (2026-12-29, at Andy's word; from branches of the fork `awickert/richdem`, never pushed to
+`r-barnes/richdem` itself).** Each was built on RichDEM's `master` (`a6f0a76`) and run through its unit tests.
+
+| PR | what | shown by |
+|---|---|---|
+| r-barnes/richdem#111 | `-0.0` has the key of `0.0` in RichDEM's radix heap | RichDEM's hierarchy differed on 7,516 of 20,000 small maps with `-0.0` in them, and on none after |
+| r-barnes/richdem#112 | RichDEM's tests are built by default only when it is the top-level project | a parent project's `ctest` lists its own test alone |
+| r-barnes/richdem#113 | the changelog names what became of `resolve_flats_barnes`, `d8_flow_flats` and `d8_flats_alter_dem` | changelog only |
+| r-barnes/richdem#114 | a bad label is an exception that can be caught (it ended the program); NaN outside the ocean is refused (it was taken in silently) | a test for each, failing without its commit |
+| r-barnes/richdem#115 | the depression that holds a cell is found by skipping up the tree | marginal volumes on 100 million cells: 528.3 s before, 2.7 s after, every depression's count and sum the same |
+
+Not sent, because they are decisions and not repairs: RichDEM carries its own, older copy of the hierarchy with the same
+names as this library (one file cannot include both); and a cell beside NoData drains into it before any lower neighbor.
+Once #112 is in a RichDEM that this repository pins, `set(WITH_TESTS OFF)` in `CMakeLists.txt` can go.
+
 **WTM's notes on this repository** are in `HANDOFF_WTM_REVIEW_2026-12-28.md`. Taken up: a check of the numbering
 (`NumberedNorthThenWest`), one RichDEM for a parent project, and the order of a merged depression's cells stated in
 `filling_order.hpp`. For version 2.0, and Andy's to decide: `water_vol` out of the record (issue 8; WTM is for it, and so is Barnes), and the
