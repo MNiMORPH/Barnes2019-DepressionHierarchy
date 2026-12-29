@@ -3,7 +3,7 @@
 #include "../tools/dh_by_position.hpp"
 #include "../tools/dh_read.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/gdal.hpp>
 
 #include <iostream>
@@ -29,12 +29,13 @@ int main(int argc, char **argv){
 
   rd::Timer timer_io;
   timer_io.start();
-  rd::Array2D<float> topo = ReadNorthUp(in_name);
+  rd::RasterMetadata meta;
+  rd::Array2D<float> topo = ReadNorthUp(in_name, &meta);
   timer_io.stop();
 
   std::cout<<"m Data width  = "<<topo.width ()<<std::endl;
   std::cout<<"m Data height = "<<topo.height()<<std::endl;
-  std::cout<<"m Data cells  = "<<topo.numDataCells()<<std::endl;
+  std::cout<<"m Data cells  = "<<topo.num_data_cells()<<std::endl;
 
   rd::Array2D<dh::dh_label_t> label   (topo.width(), topo.height(), dh::NO_DEP ); //No cells are part of a depression
   rd::Array2D<rd::flowdir_t>  flowdirs(topo.width(), topo.height(), rd::NO_FLOW); //No cells flow anywhere
@@ -43,7 +44,7 @@ int main(int argc, char **argv){
   //`GetDepressionHierarchy()`.
   #pragma omp parallel for
   for(unsigned int i=0;i<label.size();i++){
-    if(topo.isNoData(i) || topo(i)==ocean_level){ //Ocean Level is assumed to be lower than any other cells (even Death Valley)
+    if(topo.is_no_data(i) || topo(i)==ocean_level){ //Ocean Level is assumed to be lower than any other cells (even Death Valley)
       label(i) = dh::OCEAN;
     }
   }
@@ -70,11 +71,10 @@ int main(int argc, char **argv){
     }
   }
 
-  label.projection   = topo.projection;
-  label.geotransform = topo.geotransform;
-  label.saveGDAL(out_name+"-label.tif");
+  const std::string command = std::string("dephier.exe ")+argv[1]+" "+argv[2]+" "+argv[3];
+  rd::write_raster(out_name+"-label.tif", label, meta, command);
 
-  ReportByPosition(topo, ocean, deps, by_position, out_name);
+  ReportByPosition(topo, meta, ocean, deps, by_position, out_name, command);
 
   timer_io.stop();
 

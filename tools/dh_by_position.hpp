@@ -10,8 +10,8 @@
 
 #include "dh_drainage.hpp"
 
-#include <richdem/common/Array2D.hpp>
-#include <richdem/common/gdal.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -34,17 +34,20 @@ enum ByPositionMap : std::uint8_t {
 
 // Prints the counts. With a prefix, also writes <prefix>-by-position.tif (ByPositionMap) and
 // <prefix>-by-position-sills.csv, a point for each choice between sills, in the DEM's coordinates.
-// `deps` is numbered as in the hierarchy's other outputs.
+// `deps` is numbered as in the hierarchy's other outputs. `meta` is the DEM's, as ReadNorthUp() gives it, and `command`
+// goes into the history of the raster that is written.
 inline void ReportByPosition(
   const richdem::Array2D<float>                  &dem,
+  const richdem::RasterMetadata                  &meta,
   const std::vector<char>                        &ocean,        // per cell: whether the build began with it as ocean
   const dh::DepressionHierarchy<float>           &deps,
   const std::vector<dh::ChoiceByPosition<float>> &sills,
-  const std::string                              &prefix = ""
+  const std::string                              &prefix  = "",
+  const std::string                              &command = ""
 ){
   using Choice = dh::ChoiceByPosition<float>;
   const int W=dem.width(), H=dem.height();
-  const auto tile  = DrainTiles({0,W}, W, H, [&](int x,int y){ return dem(x,y); }, [&](int x,int y){ return ocean[dem.xyToI(x,y)]!=0; });
+  const auto tile  = DrainTiles({0,W}, W, H, [&](int x,int y){ return dem(x,y); }, [&](int x,int y){ return ocean[dem.xy_to_i(x,y)]!=0; });
   const auto cells = tile.at(0).decided_by_position();
 
   const auto is_leaf = [&](const dh::dh_label_t d){ return deps.at(d).lchild==dh::NO_VALUE; };
@@ -66,9 +69,7 @@ inline void ReportByPosition(
   if(prefix.empty()) return;
 
   richdem::Array2D<std::uint8_t> map(W, H, BY_GROUND);
-  map.projection   = dem.projection;
-  map.geotransform = dem.geotransform;
-  map.setNoData(OCEAN_CELLS);
+  map.set_no_data(OCEAN_CELLS);
   for(unsigned i=0;i<map.size();i++)
     map(i) = ocean[i] ? static_cast<std::uint8_t>(OCEAN_CELLS) : static_cast<std::uint8_t>(cells.cell[i]); // SLOPE and FLAT are 1 and 2
   for(const auto &s: sills){
@@ -77,9 +78,9 @@ inline void ReportByPosition(
     const std::uint8_t is = s.of==Choice::Of::WAY_OUT && is_leaf(s.dep) ? LEAF_SILL : MERGED_SILL;
     here = std::max(here, is);
   }
-  map.saveGDAL(prefix+"-by-position.tif");
+  richdem::write_raster(prefix+"-by-position.tif", map, meta, command);
 
-  const auto &g = dem.geotransform;
+  const auto &g = meta.geotransform.value();
   const auto center = [&](const dh::flat_c_idx c, std::ostream &out){
     out<<std::setprecision(12)<<g[0]+(c%W+0.5)*g[1]<<","<<g[3]+(c/W+0.5)*g[5];
   };

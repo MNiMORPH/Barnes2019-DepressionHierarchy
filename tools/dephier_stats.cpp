@@ -20,7 +20,7 @@
 #include "dh_read.hpp"
 #include <dephier/dephier.hpp>
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <cstdint>
 #include <iostream>
@@ -50,7 +50,7 @@ int main(int argc, char **argv){
   //Label the ocean cells -- precondition for GetDepressionHierarchy.
   uint64_t ocean_cells = 0;
   for(unsigned int i=0;i<label.size();i++){
-    if(topo.isNoData(i) || topo(i)==ocean_level){
+    if(topo.is_no_data(i) || topo(i)==ocean_level){
       label(i) = dh::OCEAN;
       ocean_cells++;
     }
@@ -80,7 +80,7 @@ int main(int argc, char **argv){
            <<topo.width()      <<" "
            <<topo.height()     <<" "
            <<ncells            <<" "
-           <<topo.numDataCells()<<" "
+           <<topo.num_data_cells()<<" "
            <<ocean_cells       <<" "
            <<deps.size()       <<" "
            <<leaves            <<" "
@@ -92,7 +92,7 @@ int main(int argc, char **argv){
   //Human-readable summary.
   std::cerr<<"\n";
   std::cerr<<"DEM cells (w*h)      = "<<ncells<<" ("<<topo.width()<<" x "<<topo.height()<<")\n";
-  std::cerr<<"Data cells           = "<<topo.numDataCells()<<"\n";
+  std::cerr<<"Data cells           = "<<topo.num_data_cells()<<"\n";
   std::cerr<<"Ocean cells          = "<<ocean_cells<<"\n";
   std::cerr<<"Depressions (nodes)  = "<<deps.size()<<"  [1 ocean + "<<leaves<<" leaves + "<<metas<<" meta]\n";
   std::cerr<<"Ocean-linked links   = "<<ocean_linked<<"\n";

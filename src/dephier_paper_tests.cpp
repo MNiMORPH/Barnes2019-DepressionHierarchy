@@ -2,10 +2,10 @@
 
 #include "../tools/dh_read.hpp"
 
-#include <richdem/common/Array2D.hpp>
-#include <richdem/depressions/Barnes2014.hpp>
-#include <richdem/depressions/Zhou2016.hpp>
-#include <richdem/depressions/Wei2018.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/depressions/barnes2014.hpp>
+#include <richdem/depressions/zhou2016.hpp>
+#include <richdem/depressions/wei2018.hpp>
 
 #include <iostream>
 #include <string>
@@ -30,13 +30,15 @@ int main(int argc, char **argv){
 
   rd::Timer timer_io;
   timer_io.start();
-  const rd::Array2D<float> topo_orig = ReadNorthUp(in_name);
+  rd::RasterMetadata meta;
+  const rd::Array2D<float> topo_orig = ReadNorthUp(in_name, &meta);
+  const std::string command = "dephier_paper_tests.exe "+in_name;
   timer_io.stop();
   std::cout<<"IO time = "<<timer_io.accumulated()<<" s"<<std::endl;
 
   std::cout<<"m Data width  = "<<topo_orig.width ()<<std::endl;
   std::cout<<"m Data height = "<<topo_orig.height()<<std::endl;
-  std::cout<<"m Data cells  = "<<topo_orig.numDataCells()<<std::endl;
+  std::cout<<"m Data cells  = "<<topo_orig.num_data_cells()<<std::endl;
 
   dh::DepressionHierarchy<float> deps;
   rd::Array2D<dh::dh_label_t> label   (topo_orig.width(), topo_orig.height(), dh::NO_DEP ); //No cells are part of a depression
@@ -46,7 +48,7 @@ int main(int argc, char **argv){
     std::cout<<"p Labeling the ocean cells..."<<std::endl;
     #pragma omp parallel for
     for(unsigned int i=0;i<label.size();i++){
-      if(topo_orig.isNoData(i) || topo_orig(i)==ocean_level){ //Ocean Level is assumed to be lower than any other cells (even Death Valley)
+      if(topo_orig.is_no_data(i) || topo_orig(i)==ocean_level){ //Ocean Level is assumed to be lower than any other cells (even Death Valley)
         label(i) = dh::OCEAN;
       }
     }
@@ -56,7 +58,7 @@ int main(int argc, char **argv){
     rd::Timer timer;
     auto topo2 = topo_orig;
     timer.start();
-    rd::PriorityFlood_Barnes2014<rd::Topology::D8>(topo2);
+    rd::priority_flood_barnes2014<rd::Topology::D8>(topo2);
     timer.stop();
     std::cout<<"Barnes2014 depresison filling time = "<<timer.accumulated()<<std::endl;
   }
@@ -65,7 +67,7 @@ int main(int argc, char **argv){
     rd::Timer timer;
     auto topo2 = topo_orig;
     timer.start();
-    rd::PriorityFlood_Zhou2016(topo2);
+    rd::priority_flood_zhou2016(topo2);
     timer.stop();
     std::cout<<"Zhou2016 depresison filling time = "<<timer.accumulated()<<std::endl;
   }
@@ -74,7 +76,7 @@ int main(int argc, char **argv){
     rd::Timer timer;
     auto topo2 = topo_orig;
     timer.start();
-    rd::PriorityFlood_Wei2018(topo2);
+    rd::priority_flood_wei2018(topo2);
     timer.stop();
     std::cout<<"Wei2018 depresison filling time = "<<timer.accumulated()<<std::endl;
   }
@@ -126,7 +128,7 @@ int main(int argc, char **argv){
   {
     std::cout<<"p Saving base labels..."<<std::endl;
 
-    label.saveGDAL(out_prefix+"-baselabels.tif");
+    rd::write_raster(out_prefix+"-baselabels.tif", label, meta, command);
   }
 
   {
@@ -143,7 +145,7 @@ int main(int argc, char **argv){
       label2(x,y) = mylabel;
     }
 
-    label2.saveGDAL(out_prefix+"-toplabels.tif");
+    rd::write_raster(out_prefix+"-toplabels.tif", label2, meta, command);
   }
 
   //Filter depressions by relabeling small ones with their parent's data
@@ -165,7 +167,7 @@ int main(int argc, char **argv){
       label2(x,y) = mylabel;
     }
 
-    label2.saveGDAL(out_prefix+"-filteredlabels.tif");
+    rd::write_raster(out_prefix+"-filteredlabels.tif", label2, meta, command);
   }
 
 

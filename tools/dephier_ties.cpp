@@ -4,7 +4,7 @@
 #include "dh_read.hpp"
 
 #include <dephier/dephier.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <iostream>
 #include <string>
@@ -18,13 +18,14 @@ int main(int argc, char **argv){
              <<"With a prefix, writes <prefix>-by-position.tif and <prefix>-by-position-sills.csv.\n";
     return -1;
   }
-  const rd::Array2D<float> dem = ReadNorthUp(argv[1]);
+  rd::RasterMetadata meta;
+  const rd::Array2D<float> dem = ReadNorthUp(argv[1], &meta);
   const float ocean_level = std::stof(argv[2]);
   rd::Array2D<dh::dh_label_t> label(dem.width(), dem.height(), dh::NO_DEP);
   rd::Array2D<rd::flowdir_t>  fd   (dem.width(), dem.height(), rd::NO_FLOW);
   std::vector<char> ocean(dem.size());
   for(unsigned i=0;i<dem.size();i++){
-    ocean[i] = dem.isNoData(i) || dem(i)==ocean_level;
+    ocean[i] = dem.is_no_data(i) || dem(i)==ocean_level;
     if(ocean[i]) label(i) = dh::OCEAN;
   }
   dh::DepressionHierarchy<float> deps;
@@ -32,6 +33,6 @@ int main(int argc, char **argv){
   std::vector<dh::ChoiceByPosition<float>> sills;
   dh::FloodAndAssignDepressions<float,rd::Topology::D8>(dem, label, fd, deps, outlets);
   dh::ConstructHierarchy(deps, outlets, &sills);
-  ReportByPosition(dem, ocean, deps, sills, argc==4 ? argv[3] : "");
+  ReportByPosition(dem, meta, ocean, deps, sills, argc==4 ? argv[3] : "", std::string("dephier_ties.exe ")+argv[1]+" "+argv[2]);
   return 0;
 }

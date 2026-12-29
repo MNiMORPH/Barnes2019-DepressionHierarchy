@@ -1,8 +1,8 @@
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/timer.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/progress_bar.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/common/constants.hpp>
 
@@ -66,7 +66,7 @@ void PriorityFlood_Barnes2014_OceanInit(
 
   for(int y=0;y<elevations.height();y++)
   for(int x=0;x<elevations.height();x++){
-    if(elevations.isNoData(x,y) || elevations(x,y)==ocean_level){
+    if(elevations.is_no_data(x,y) || elevations(x,y)==ocean_level){
       open.emplace(x,y,elevations(x,y));
       closed(x,y)=true;
     }
@@ -88,7 +88,7 @@ void PriorityFlood_Barnes2014_OceanInit(
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)) continue;
+      if(!elevations.in_grid(nx,ny)) continue;
       if(closed(nx,ny))
         continue;
 

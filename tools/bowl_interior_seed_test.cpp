@@ -16,7 +16,7 @@
 //   * permit=false  -> the exterior_cells==0 throw MUST fire (the pre-ENH-2 behaviour, preserved).
 //   * permit=true   -> NO throw; the flood runs from the pit and yields the ocean node + the basin.
 #include <dephier/dephier.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <iostream>
 #include <stdexcept>

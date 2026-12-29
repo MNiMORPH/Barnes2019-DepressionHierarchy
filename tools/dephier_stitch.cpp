@@ -18,9 +18,9 @@
 #include "dh_read.hpp"       // ReadNorthUp
 
 #include <dephier/dephier.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
-#include <richdem/flats/flat_resolution.hpp>
+#include <richdem/flats/flats.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -43,7 +43,7 @@ using dh::NO_DEP;
 static rd::Array2D<dh_label_t> ocean_labels(const rd::Array2D<float> &dem, float ocean_level){
   rd::Array2D<dh_label_t> label(dem.width(), dem.height(), NO_DEP);
   for(unsigned int i=0;i<dem.size();i++)
-    if(dem.isNoData(i) || dem(i)==ocean_level)
+    if(dem.is_no_data(i) || dem(i)==ocean_level)
       label(i) = OCEAN;
   return label;
 }
@@ -69,7 +69,7 @@ struct StitchState {
       ocean_level(ocean_level_) {}
 
   int tile_of(int x) const { int t=0; while(t+1<(int)bounds.size() && x>=bounds[t+1]) t++; return t; }
-  bool is_ocean(int x,int y) const { return full.isNoData(x,y) || full(x,y)==ocean_level; }
+  bool is_ocean(int x,int y) const { return full.is_no_data(x,y) || full(x,y)==ocean_level; }
 };
 
 // Stage 1: drain the tiles. Fills the leaves of G, one for each pit, and gLabel; and gFix with the direction of every cell
@@ -111,16 +111,16 @@ static void build_outlets(StitchState &st){
     OutletDB<dh::flat_c_idx> odb;
     const auto label  = [&](int x,int y){ return gLabel(x,y); };
     const auto elev   = [&](int x,int y){ return full(x,y); };
-    const auto cidx   = [&](int x,int y){ return full.xyToI(x,y); };
-    const auto nodata = [&](int x,int y){ return full.isNoData(x,y); };
+    const auto cidx   = [&](int x,int y){ return full.xy_to_i(x,y); };
+    const auto nodata = [&](int x,int y){ return full.is_no_data(x,y); };
     const auto onward = [&](int x,int y){ return st.onward(x,y); };
     OutletScanIntra(odb, 0, W, W, H, label, elev, cidx, nodata, onward,
                       [&](int x,int nx){ return tile_of(x)==tile_of(nx); });
     for(size_t b=1;b+1<bounds.size();b++){
       const int cA=bounds[b]-1, cB=bounds[b];     // the two columns straddling the seam
       OutletScanSeam(odb, H,
-        [&](int y){return gLabel(cA,y);},[&](int y){return full(cA,y);},[&](int y){return full.xyToI(cA,y);},[&](int y){return full.isNoData(cA,y);},[&](int y){return onward(cA,y);},
-        [&](int y){return gLabel(cB,y);},[&](int y){return full(cB,y);},[&](int y){return full.xyToI(cB,y);},[&](int y){return full.isNoData(cB,y);},[&](int y){return onward(cB,y);});
+        [&](int y){return gLabel(cA,y);},[&](int y){return full(cA,y);},[&](int y){return full.xy_to_i(cA,y);},[&](int y){return full.is_no_data(cA,y);},[&](int y){return onward(cA,y);},
+        [&](int y){return gLabel(cB,y);},[&](int y){return full(cB,y);},[&](int y){return full.xy_to_i(cB,y);},[&](int y){return full.is_no_data(cB,y);},[&](int y){return onward(cB,y);});
     }
 
     for(const auto &kv : odb.db)
@@ -288,7 +288,7 @@ int main(int argc, char **argv){
     };
     int rawdiff=0, leafdiff=0;
     for(int y=0;y<full.height();y++) for(int x=0;x<full.width();x++){
-      if(full.isNoData(x,y)) continue;
+      if(full.is_no_data(x,y)) continue;
       if(pit_of(S,s_label,x,y,false)!=pit_of(G,gLabel,x,y,false)) rawdiff++;
       if(pit_of(S,s_label,x,y,true )!=pit_of(G,gLabel,x,y,true )) leafdiff++;
     }
@@ -318,7 +318,7 @@ int main(int argc, char **argv){
     };
     int shown=0;
     for(int y=0;y<full.height() && shown<3;y++) for(int x=0;x<full.width() && shown<3;x++){
-      if(full.isNoData(x,y)) continue;
+      if(full.is_no_data(x,y)) continue;
       if(pit_of(S,s_label,x,y,true)!=pit_of(G,gLabel,x,y,true)){
         std::cerr<<"  --- leaf-diff cell #"<<shown<<" ---\n";
         dump_chain("SERIAL", S, s_label, x, y);

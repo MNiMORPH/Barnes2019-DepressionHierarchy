@@ -6,12 +6,12 @@
 #include "flood_order.hpp"
 #include "sill.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/math.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/progress_bar.hpp>
 #include <richdem/common/timer.hpp>
 
 #include <algorithm>
@@ -444,13 +444,13 @@ void FloodAndAssignDepressions(
     //Add the exterior cell to the PQ if it borders an interior (NO_DEP) cell
     bool borders_interior = false;
     for(int n=1;n<=neighbours;n++){
-      if(label.inGrid(x+dx[n],y+dy[n]) && label(x+dx[n],y+dy[n])==NO_DEP){
+      if(label.in_grid(x+dx[n],y+dy[n]) && label(x+dx[n],y+dy[n])==NO_DEP){
         borders_interior = true;
         break;
       }
     }
     if(borders_interior){
-      ocean_seeds.emplace_back(dem.xyToI(x,y));
+      ocean_seeds.emplace_back(dem.xy_to_i(x,y));
       exterior_cells++;
       not_numbers += dem(x,y)!=dem(x,y);
     }
@@ -508,7 +508,7 @@ void FloodAndAssignDepressions(
       const int nx = x+dx[n];
       //Use offset to get neighbour y coordinate
       const int ny = y+dy[n];
-      if(!dem.inGrid(nx,ny))  //Is cell outside grid (too far North/South)?
+      if(!dem.in_grid(nx,ny))  //Is cell outside grid (too far North/South)?
         continue;             //Yup: skip it.
       if(dem(nx,ny)<my_elev){ //Is this neighbour lower than focal cell?
         has_lower = true;     //Make a note of it
@@ -516,7 +516,7 @@ void FloodAndAssignDepressions(
       }
     }
     if(!has_lower){           //The cell can't drain, so it is a pit cell
-      land_seeds.emplace_back(dem.xyToI(x,y));
+      land_seeds.emplace_back(dem.xy_to_i(x,y));
       pit_cell_count++;       //Add to pit cell count. Parallel safe because of reduction.
     }
   }
@@ -625,7 +625,7 @@ void FloodAndAssignDepressions(
       //cell found in a flat determines the label for the entirety of that flat.
       clabel            = depressions.size();         //In a 0-based indexing system, size is equal to the id of the next flat
       auto &newdep      = depressions.emplace_back(); //Add the next flat (increases size by 1)
-      newdep.pit_cell   = dem.xyToI(cx,cy);           //Make a note of the pit cell's location
+      newdep.pit_cell   = dem.xy_to_i(cx,cy);           //Make a note of the pit cell's location
       newdep.pit_elev   = celev;                      //Make a note of the pit cell's elevation
       newdep.dep_label  = clabel;                     //I am storing the label in the object so that I can find it later and call up the number of cells and volume (better way of doing this?) -- I have since realised I can use the index in the depressions array. So perhaps the label is no longer needed?
       label(ci)         = clabel;                     //Update cell with new label
@@ -648,9 +648,9 @@ void FloodAndAssignDepressions(
       // const int nx = ModFloor(cx+dx[n],dem.width()); //Get neighbour's x-coordinate using an offset and wrapping
       const int nx = cx + dx[n];                      //Get neighbour's y-coordinate using an offset
       const int ny = cy + dy[n];                      //Get neighbour's y-coordinate using an offset
-      if(!dem.inGrid(nx,ny))                          //Is this cell in the grid?
+      if(!dem.in_grid(nx,ny))                          //Is this cell in the grid?
         continue;                                     //Nope: out of bounds.
-      const auto ni     = dem.xyToI(nx,ny);           //Flat index of neighbour
+      const auto ni     = dem.xy_to_i(nx,ny);           //Flat index of neighbour
       const auto nlabel = label(ni);                  //Label of neighbour
 
       if(nlabel==NO_DEP){                             //Neighbour has not been visited yet

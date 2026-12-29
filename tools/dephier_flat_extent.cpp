@@ -4,13 +4,14 @@
 // whatever the extent (dh_drainage.hpp, dh_flats.hpp); what still grows with it is the number of rounds in which flow
 // directions on flats settle (ResolveFlatFlowdirsRelaxedPerRank).
 //
-// Uses richdem's Barnes-2014 flat labelling (resolve_flats_barnes) to group connected
+// Uses richdem's Barnes-2014 flat labelling (get_flat_mask) to group connected
 // flats, then reports each group's cell count and bounding box. Emits a machine-readable
 // FLATSTATS line plus a human summary.
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
-#include <richdem/flats/flat_resolution.hpp>
+#include <richdem/flats/flats.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -26,18 +27,16 @@ int main(int argc, char **argv){
     std::cout<<"Reports connected-flat size/extent stats (PARALLEL_DEPHIER_ENGINEERING.md section 6).\n";
     return -1;
   }
-  rd::Array2D<float>   dem(argv[1]);
-  rd::Array2D<int8_t>  fd(dem.width(), dem.height(), rd::NO_FLOW);
-  rd::d8_flow_directions(dem, fd);
+  const rd::Array2D<float> dem = rd::read_raster<float>(argv[1]).grid;
   rd::Array2D<int32_t> flat_mask, labels;
-  rd::resolve_flats_barnes(dem, fd, flat_mask, labels);
+  rd::get_flat_mask(dem, flat_mask, labels);
 
   // Per flat label: cell count + bounding box (label 0 / noData = not a flat).
   std::map<int32_t,long> cnt;
   std::map<int32_t,int>  xmin,xmax,ymin,ymax;
   for(int y=0;y<dem.height();y++) for(int x=0;x<dem.width();x++){
     const int32_t L = labels(x,y);
-    if(L==labels.noData() || L==0) continue;
+    if(L==labels.no_data() || L==0) continue;
     if(!cnt.count(L)){ xmin[L]=xmax[L]=x; ymin[L]=ymax[L]=y; }
     cnt[L]++;
     xmin[L]=std::min(xmin[L],x); xmax[L]=std::max(xmax[L],x);

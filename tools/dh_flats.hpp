@@ -3,18 +3,18 @@
 // verbatim from the stitch; no behaviour change. See PARALLEL_DEPHIER_ENGINEERING.md section 6.
 //
 // KEY EQUIVALENCE for the distributed flat resolution (ENH-1, ENHANCEMENTS.md): richdem's
-// resolve_flats_barnes labels flats with label_this, a flood-fill over equal-elevation
+// get_flat_mask labels flats with label_flat, a flood-fill over equal-elevation
 // D8-neighbours -- so "same flat label" is IDENTICAL to "D8-adjacent AND same elevation." That
 // lets the whole flat_mask be rebuilt with NO global flat labeling, as three order-independent
 // relaxations over same-elevation adjacency (away-BFS from high edges, towards-BFS from low
 // edges, and a max-relaxation for flat_height), each of which distributes via a 1-column seam
-// exchange iterated to convergence. Proven bit-identical to resolve_flats_barnes by the
+// exchange iterated to convergence. Proven bit-identical to get_flat_mask by the
 // executable regression test tools/flat_mask_reconstruct_test.cpp (CTest flat_mask_reconstruct).
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
-#include <richdem/flats/flat_resolution.hpp>
+#include <richdem/flats/flats.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -26,8 +26,8 @@ namespace rd = richdem;
 // Overlay Barnes-2014 resolve_flats directions onto the FLAT cells of `fd` (cells with
 // no strictly-lower neighbour), leaving non-flat cells untouched. DH assigns flat cells
 // an order-dependent flood-claim direction; this replaces it with the geometry-
-// deterministic flat routing (BuildAwayGradient + BuildTowardsCombinedGradient -> mask
-// -> d8_flow_flats), which is reproducible and therefore agrees serial vs. distributed.
+// deterministic flat routing (build_away_gradient + build_towards_combined_gradient -> mask
+// -> resolve_flats_flowdirs_barnes2014), which is reproducible and therefore agrees serial vs. distributed.
 // See PARALLEL_DEPHIER_ENGINEERING.md section 6. (This is the full-grid form; the
 // distributed form computes the two gradient BFSs with a cross-seam boundary exchange.)
 inline void ResolveFlatFlowdirs(const rd::Array2D<float> &dem, rd::Array2D<int8_t> &fd){
@@ -35,10 +35,10 @@ inline void ResolveFlatFlowdirs(const rd::Array2D<float> &dem, rd::Array2D<int8_
   rd::d8_flow_directions(dem, sd);                    // steepest descent: NO_FLOW on flats+pits
   std::vector<char> was_flat(dem.size(), 0);
   for(unsigned i=0;i<dem.size();i++)
-    if(!dem.isNoData(i) && sd(i)==rd::NO_FLOW) was_flat[i]=1;   // flat or genuine pit
+    if(!dem.is_no_data(i) && sd(i)==rd::NO_FLOW) was_flat[i]=1;   // flat or genuine pit
   rd::Array2D<int32_t> flat_mask, labels;
-  rd::resolve_flats_barnes(dem, sd, flat_mask, labels);
-  rd::d8_flow_flats(flat_mask, labels, sd);           // fill flat directions from the mask
+  rd::get_flat_mask(dem, flat_mask, labels);
+  rd::resolve_flats_flowdirs_barnes2014(flat_mask, labels, sd);           // fill flat directions from the mask
   for(unsigned i=0;i<dem.size();i++)
     if(was_flat[i]) fd(i)=sd(i);                      // pits stay NO_FLOW; flats get resolved dir
 }
@@ -50,7 +50,7 @@ inline void ResolveFlatFlowdirs(const rd::Array2D<float> &dem, rd::Array2D<int8_
 // the per-tile + 1-column-seam-exchange form. Both overlay onto the flat cells of `fd` exactly like
 // ResolveFlatFlowdirs.
 inline bool FlatAt(const rd::Array2D<float>&dem, const rd::Array2D<int8_t>&sd, int x,int y){
-  return sd.inGrid(x,y) && !dem.isNoData(x,y) && sd(x,y)==rd::NO_FLOW;   // flat/pit cell (NO_FLOW)
+  return sd.in_grid(x,y) && !dem.is_no_data(x,y) && sd(x,y)==rd::NO_FLOW;   // flat/pit cell (NO_FLOW)
 }
 // Fill sd (d8) and the relaxation seeds. HIGH edge (flat cell touching higher terrain) -> away=1;
 // LOW edge (non-flat cell touching a same-elevation flat) -> tw=1; everything else INF.
@@ -58,10 +58,10 @@ inline void FlatSeed(const rd::Array2D<float>&dem, rd::Array2D<int8_t>&sd,
                       rd::Array2D<int32_t>&away, rd::Array2D<int32_t>&tw, int32_t INF){
   const int W=dem.width(), H=dem.height();
   rd::d8_flow_directions(dem, sd);
-  away.setAll(INF); tw.setAll(INF);
+  away.set_all(INF); tw.set_all(INF);
   for(int y=0;y<H;y++) for(int x=0;x<W;x++){
-    if(dem.isNoData(x,y)) continue;
-    for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n]; if(!dem.inGrid(nx,ny)||dem.isNoData(nx,ny)) continue;
+    if(dem.is_no_data(x,y)) continue;
+    for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n]; if(!dem.in_grid(nx,ny)||dem.is_no_data(nx,ny)) continue;
       if(FlatAt(dem,sd,x,y)  && dem(nx,ny)>dem(x,y))                             away(x,y)=1;
       if(!FlatAt(dem,sd,x,y) && FlatAt(dem,sd,nx,ny) && dem(nx,ny)==dem(x,y))   tw(x,y)=1;
     }
@@ -80,7 +80,7 @@ inline void FlatFinish(const rd::Array2D<float>&dem, const rd::Array2D<int8_t>&s
     else if(!f && tw(x,y)<INF) mask(x,y) = 2*tw(x,y);                             // low edge (=2)
   }
   rd::Array2D<int8_t> out(W,H,rd::NO_FLOW);
-  for(int y=1;y<H-1;y++) for(int x=1;x<W-1;x++){                                  // interior, like d8_flow_flats
+  for(int y=1;y<H-1;y++) for(int x=1;x<W-1;x++){                                  // interior, like resolve_flats_flowdirs_barnes2014
     if(!FlatAt(dem,sd,x,y) || mask(x,y)>=INF) continue;
     int best=mask(x,y), dir=rd::NO_FLOW;
     for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n];
@@ -101,13 +101,13 @@ inline void ResolveFlatFlowdirsRelaxed(const rd::Array2D<float>&dem, rd::Array2D
   const auto rmin=[&](rd::Array2D<int32_t>&d){ for(bool go=true; go; ){ go=false;
     for(int y=0;y<H;y++) for(int x=0;x<W;x++){ if(!FlatAt(dem,sd,x,y)) continue;
       for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n];
-        if(dem.inGrid(nx,ny)&&!dem.isNoData(nx,ny)&&dem(nx,ny)==dem(x,y)&&d(nx,ny)+1<d(x,y)){ d(x,y)=d(nx,ny)+1; go=true; } } } } };
+        if(dem.in_grid(nx,ny)&&!dem.is_no_data(nx,ny)&&dem(nx,ny)==dem(x,y)&&d(nx,ny)+1<d(x,y)){ d(x,y)=d(nx,ny)+1; go=true; } } } } };
   rmin(away); rmin(tw);
   for(int y=0;y<H;y++) for(int x=0;x<W;x++) fh(x,y)=(FlatAt(dem,sd,x,y)&&away(x,y)<INF)?away(x,y):0;
   for(bool go=true; go; ){ go=false;
-    for(int y=0;y<H;y++) for(int x=0;x<W;x++){ if(dem.isNoData(x,y)) continue;
+    for(int y=0;y<H;y++) for(int x=0;x<W;x++){ if(dem.is_no_data(x,y)) continue;
       for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n];
-        if(dem.inGrid(nx,ny)&&!dem.isNoData(nx,ny)&&dem(nx,ny)==dem(x,y)&&fh(nx,ny)>fh(x,y)){ fh(x,y)=fh(nx,ny); go=true; } } } }
+        if(dem.in_grid(nx,ny)&&!dem.is_no_data(nx,ny)&&dem(nx,ny)==dem(x,y)&&fh(nx,ny)>fh(x,y)){ fh(x,y)=fh(nx,ny); go=true; } } } }
   FlatFinish(dem,sd,away,tw,fh,fd,INF);
 }
 
@@ -130,9 +130,9 @@ inline int ResolveFlatFlowdirsRelaxedTiled(const rd::Array2D<float>&dem, const s
       for(int t=0;t<nt;t++){ const int x0=bounds[t], x1=bounds[t+1];
         for(bool lgo=true; lgo; ){ lgo=false;                  // local convergence within this tile
           for(int y=0;y<H;y++) for(int x=x0;x<x1;x++){
-            if(flat_only ? !FlatAt(dem,sd,x,y) : dem.isNoData(x,y)) continue;
+            if(flat_only ? !FlatAt(dem,sd,x,y) : dem.is_no_data(x,y)) continue;
             for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n];
-              if(!dem.inGrid(nx,ny)||dem.isNoData(nx,ny)||dem(nx,ny)!=dem(x,y)) continue;
+              if(!dem.in_grid(nx,ny)||dem.is_no_data(nx,ny)||dem(nx,ny)!=dem(x,y)) continue;
               const int32_t nv = (nx>=x0 && nx<x1) ? d(nx,ny) : prev(nx,ny);   // in-tile live / cross-seam snapshot
               if(is_max){ if(nv>d(x,y)){ d(x,y)=nv;   lgo=true; } }
               else      { if(nv+1<d(x,y)){ d(x,y)=nv+1; lgo=true; } }
@@ -163,11 +163,11 @@ inline int ResolveFlatFlowdirsRelaxedTiled(const rd::Array2D<float>&dem, const s
 // Overlays resolved directions onto the flat cells of `gfix` (like ResolveFlatFlowdirs). Padded layout:
 // pad a halo column ONLY on a side that has a real seam neighbour, so a NO-neighbour side leaves the owned
 // edge column AS THE ARRAY EDGE -- exactly the true grid edge, where d8_flow_directions drains off-map and
-// d8_flow_flats' interior loop leaves the cell alone (padding it with NoData instead would wrongly make the
+// resolve_flats_flowdirs_barnes2014' interior loop leaves the cell alone (padding it with NoData instead would wrongly make the
 // grid-edge cell a flat and resolve it). Owned columns sit at padded x in [off, off+W); off = hasL.
 template<class Comm>
 inline void ResolveFlatFlowdirsRelaxedPerRank(const rd::Array2D<float>& owndem, rd::Array2D<int8_t>& gfix, Comm& comm){
-  const int W=owndem.width(), H=owndem.height(); const int32_t INF=1<<28; const float ND=owndem.noData();
+  const int W=owndem.width(), H=owndem.height(); const int32_t INF=1<<28; const float ND=owndem.no_data();
   const int hasL=comm.hasL?1:0, hasR=comm.hasR?1:0;
   const int PW=W+hasL+hasR, off=hasL, LX=off, RX=off+W-1;   // owned edges LX,RX; halos at 0 and PW-1
   const auto haloExch=[&](auto& arr){
@@ -178,16 +178,16 @@ inline void ResolveFlatFlowdirsRelaxedPerRank(const rd::Array2D<float>& owndem, 
     if(hasL) for(int y=0;y<H;y++) arr(0,   y)=hL[y];
     if(hasR) for(int y=0;y<H;y++) arr(PW-1,y)=hR[y];
   };
-  rd::Array2D<float> dem(PW,H,ND); dem.setNoData(ND);
+  rd::Array2D<float> dem(PW,H,ND); dem.set_no_data(ND);
   for(int y=0;y<H;y++) for(int x=0;x<W;x++) dem(off+x,y)=owndem(x,y);
   haloExch(dem);
   // sd: compute locally (correct for OWNED cells -- their neighbours are all in the padded array, and a
   // no-neighbour owned edge is the array edge, so off-map drainage matches serial), overwrite halo sd.
   rd::Array2D<int8_t> sd(PW,H,rd::NO_FLOW); rd::d8_flow_directions(dem, sd); haloExch(sd);
-  const auto flatp=[&](int x,int y){ return !dem.isNoData(x,y) && sd(x,y)==rd::NO_FLOW; };
+  const auto flatp=[&](int x,int y){ return !dem.is_no_data(x,y) && sd(x,y)==rd::NO_FLOW; };
   rd::Array2D<int32_t> away(PW,H,INF), tw(PW,H,INF), fh(PW,H,0);
-  for(int y=0;y<H;y++) for(int x=LX;x<=RX;x++){ if(dem.isNoData(x,y)) continue;
-    for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n]; if(!dem.inGrid(nx,ny)||dem.isNoData(nx,ny)) continue;
+  for(int y=0;y<H;y++) for(int x=LX;x<=RX;x++){ if(dem.is_no_data(x,y)) continue;
+    for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n]; if(!dem.in_grid(nx,ny)||dem.is_no_data(nx,ny)) continue;
       if(flatp(x,y)  && dem(nx,ny)>dem(x,y))                        away(x,y)=1;
       if(!flatp(x,y) && flatp(nx,ny) && dem(nx,ny)==dem(x,y))       tw(x,y)=1;
     } }
@@ -197,9 +197,9 @@ inline void ResolveFlatFlowdirsRelaxedPerRank(const rd::Array2D<float>& owndem, 
     for(bool go=true; go; ){ bool changed=false;
       for(bool lgo=true; lgo; ){ lgo=false;
         for(int y=0;y<H;y++) for(int x=LX;x<=RX;x++){
-          if(flat_only ? !flatp(x,y) : dem.isNoData(x,y)) continue;
+          if(flat_only ? !flatp(x,y) : dem.is_no_data(x,y)) continue;
           for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n];
-            if(!dem.inGrid(nx,ny)||dem.isNoData(nx,ny)||dem(nx,ny)!=dem(x,y)) continue;
+            if(!dem.in_grid(nx,ny)||dem.is_no_data(nx,ny)||dem(nx,ny)!=dem(x,y)) continue;
             const int32_t nv=d(nx,ny);
             if(is_max){ if(nv>d(x,y)){ d(x,y)=nv;   lgo=changed=true; } }
             else      { if(nv+1<d(x,y)){ d(x,y)=nv+1; lgo=changed=true; } }

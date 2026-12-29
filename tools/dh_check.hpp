@@ -5,7 +5,7 @@
 #include "dh_flats.hpp"
 
 #include <dephier/dephier.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <iostream>
 #include <string>
@@ -42,7 +42,7 @@ bool CheckFlowdirs(const std::string &verdict, const std::string &about, const r
   ResolveFlatFlowdirs(dem, uncut);
   long cut_diff=0, serial_diff=0, tied=0, land=0;
   for(int y=0;y<H;y++) for(int x=0;x<W;x++){
-    if(dem.isNoData(x,y)) continue;
+    if(dem.is_no_data(x,y)) continue;
     land++;
     cut_diff += fd(x,y)!=uncut(x,y);
     if(is_ocean(x,y) || whole[0].is_flat(x,y) || fd(x,y)==serial.fd(x,y)) continue;

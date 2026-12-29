@@ -30,7 +30,7 @@
 
 #include <dephier/dephier.hpp>
 #include <cereal/types/utility.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <cmath>
 #include <cstdint>
@@ -73,7 +73,7 @@ using OutVal = dh::Sill<float,int64_t>;
 // ---- small helpers (shared with the in-process stitch; kept identical) ----
 static rd::Array2D<float> extract_cols(const rd::Array2D<float> &full, int x0, int x1){
   rd::Array2D<float> t(x1 - x0, full.height());
-  t.setNoData(full.noData());
+  t.set_no_data(full.no_data());
   for(int y=0;y<full.height();y++)
     for(int x=x0;x<x1;x++)
       t(x - x0, y) = full(x, y);
@@ -83,7 +83,7 @@ static rd::Array2D<float> extract_cols(const rd::Array2D<float> &full, int x0, i
 static rd::Array2D<dh_label_t> ocean_labels(const rd::Array2D<float> &dem, float ocean_level){
   rd::Array2D<dh_label_t> label(dem.width(), dem.height(), NO_DEP);
   for(unsigned int i=0;i<dem.size();i++)
-    if(dem.isNoData(i) || dem(i)==ocean_level)
+    if(dem.is_no_data(i) || dem(i)==ocean_level)
       label(i) = OCEAN;
   return label;
 }
@@ -188,7 +188,7 @@ struct RankCtx {
     return haloR.elev[y];                       // gx==x1
   }
   bool is_ocean(int gx,int y) const {
-    if(gx>=x0 && gx<x1) return dem.isNoData(gx-x0,y) || dem(gx-x0,y)==ocean_level;
+    if(gx>=x0 && gx<x1) return dem.is_no_data(gx-x0,y) || dem(gx-x0,y)==ocean_level;
     if(gx==x0-1)        return haloL.ocean[y];
     return haloR.ocean[y];
   }
@@ -203,7 +203,7 @@ static void setup_tile(RankCtx &ctx){
   // neighbour's inbox, then blocking recv -- no deadlock).
   const auto strip_of = [&](int lc){
     EdgeStrip s; s.elev.resize(H); s.ocean.resize(H); s.nodata.resize(H);
-    for(int y=0;y<H;y++){ s.elev[y]=ctx.dem(lc,y); s.ocean[y]=(ctx.dem.isNoData(lc,y)||ctx.dem(lc,y)==ctx.ocean_level); s.nodata[y]=ctx.dem.isNoData(lc,y); }
+    for(int y=0;y<H;y++){ s.elev[y]=ctx.dem(lc,y); s.ocean[y]=(ctx.dem.is_no_data(lc,y)||ctx.dem(lc,y)==ctx.ocean_level); s.nodata[y]=ctx.dem.is_no_data(lc,y); }
     return s;
   };
   if(r+1<ntiles) c::CommSend(strip_of(w-1), r+1, TAG_L2R);  // my right edge -> r+1's left halo
@@ -288,7 +288,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
       const auto label  = [&](int x,int y){ return own_label(x-x0,y); };
       const auto elev   = [&](int x,int y){ return dem(x-x0,y); };
       const auto cidx   = [&](int x,int y){ return (int64_t)y*W+x; };
-      const auto nodata = [&](int x,int y){ return dem.isNoData(x-x0,y); };
+      const auto nodata = [&](int x,int y){ return dem.is_no_data(x-x0,y); };
       OutletScanIntra(myintra, x0, x1, W, H, label, elev, cidx, nodata, onward_own,
                         [&](int /*x*/,int nx){ return nx>=x0 && nx<x1; });  // same tile == own columns
     }
@@ -296,7 +296,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
     // match for its RIGHT seam using the neighbour's LEFT-edge strip. O(H) per seam.
     if(r>0){
       ResStrip s; s.label.resize(H); s.elev.resize(H); s.nodata.resize(H); s.onward.resize(H);
-      for(int y=0;y<H;y++){ s.label[y]=own_label(0,y); s.elev[y]=dem(0,y); s.nodata[y]=dem.isNoData(0,y); s.onward[y]=onward_own(x0,y); }
+      for(int y=0;y<H;y++){ s.label[y]=own_label(0,y); s.elev[y]=dem(0,y); s.nodata[y]=dem.is_no_data(0,y); s.onward[y]=onward_own(x0,y); }
       c::CommSend(s, r-1, TAG_RES_LEFT);
     }
     OutletDB<int64_t> myedgedb;
@@ -305,7 +305,7 @@ static void build_outlets(RankCtx &ctx, std::map<OutKey,OutVal> &outlet_db_dist)
       const int cA=x1-1, cB=bounds[r+1];                        // own right edge / neighbour left edge (x1)
       // Side A = my own right-edge column (local arrays); side B = the neighbour's exchanged LEFT-edge strip.
       OutletScanSeam(myedgedb, H,
-        [&](int y){return own_label(cA-x0,y);},[&](int y){return dem(cA-x0,y);},[&](int y){return (int64_t)y*W+cA;},[&](int y){return dem.isNoData(cA-x0,y);},[&](int y){return onward_own(cA,y);},
+        [&](int y){return own_label(cA-x0,y);},[&](int y){return dem(cA-x0,y);},[&](int y){return (int64_t)y*W+cA;},[&](int y){return dem.is_no_data(cA-x0,y);},[&](int y){return onward_own(cA,y);},
         [&](int y){return nbr.label[y];},    [&](int y){return nbr.elev[y];}, [&](int y){return (int64_t)y*W+cB;},[&](int y){return (bool)nbr.nodata[y];},[&](int y){return nbr.onward[y];});
     }
     // Gather per-rank DBs to rank 0; merge all intra (rank order), then all edge (rank order),
@@ -377,7 +377,7 @@ static void construct_hierarchy_and_volumes(RankCtx &ctx, std::map<OutKey,OutVal
     std::vector<uint32_t> dcount(T, 0);
     std::vector<double>   delev (T, 0.0);
     for(int y=0;y<H;y++) for(int gx=x0;gx<x1;gx++){             // this rank's own cells only
-      if(dem.isNoData(gx-x0,y)) continue;
+      if(dem.is_no_data(gx-x0,y)) continue;
       const float me = dem(gx-x0,y);
       const dh_label_t cl = holder(own_label(gx-x0,y), me);             // the depression that holds it
       if(cl==OCEAN) continue;
@@ -476,7 +476,7 @@ int main(int argc, char **argv){
       return -1;
     }
 
-  const auto is_ocean_full = [&](int x,int y){ return full.isNoData(x,y) || full(x,y)==ocean_level; };
+  const auto is_ocean_full = [&](int x,int y){ return full.is_no_data(x,y) || full(x,y)==ocean_level; };
   std::vector<Result> dist(ntiles);
 
   // ---- DISTRIBUTED: one thread-rank per tile, each holding a 1-column halo ----

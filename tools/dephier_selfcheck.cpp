@@ -15,7 +15,7 @@
 
 #include "dh_read.hpp"
 #include <dephier/dephier.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <cstdint>
 #include <iostream>
@@ -37,7 +37,7 @@ int main(int argc, char **argv){
   rd::Array2D<dh::dh_label_t> label   (topo.width(), topo.height(), dh::NO_DEP);
   rd::Array2D<rd::flowdir_t>  flowdirs(topo.width(), topo.height(), rd::NO_FLOW);
   for(unsigned int i=0;i<label.size();i++)
-    if(topo.isNoData(i) || topo(i)==ocean_level)
+    if(topo.is_no_data(i) || topo(i)==ocean_level)
       label(i) = dh::OCEAN;
 
   auto deps = dh::GetDepressionHierarchy<float,rd::Topology::D8>(topo, label, flowdirs);

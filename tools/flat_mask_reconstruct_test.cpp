@@ -3,11 +3,11 @@
 //
 // THE EQUIVALENCE (three formulations of Barnes-2014's flat_mask that all agree):
 //
-//   (A) richdem's resolve_flats_barnes: labels each flat with label_this (a flood-fill over
+//   (A) richdem's get_flat_mask: labels each flat with label_flat (a flood-fill over
 //       equal-elevation D8-neighbours), then two gradient BFSs that only cross cells of the
 //       SAME LABEL, and flat_height[label] = max away-distance in that label.
 //
-//   (B) LABEL-FREE reconstruction: because label_this floods equal-elevation D8-neighbours,
+//   (B) LABEL-FREE reconstruction: because label_flat floods equal-elevation D8-neighbours,
 //       "same flat label" is IDENTICAL to "D8-adjacent AND same elevation." So the label check
 //       in each BFS can be replaced by an elevation check, and flat_height becomes a plain
 //       max-relaxation of the away-distance over same-elevation adjacency. No labels anywhere:
@@ -26,10 +26,10 @@
 // that ENH-1 relies on has been broken and the distributed flat resolution is unsound.
 #include "dh_flats.hpp"   // ResolveFlatFlowdirs (reference) + ResolveFlatFlowdirsRelaxed (ENH-1)
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
-#include <richdem/flats/flat_resolution.hpp>
+#include <richdem/flats/flats.hpp>
 
 #include <deque>
 #include <iostream>
@@ -52,7 +52,7 @@ int main(){
   rd::Array2D<int8_t> sd(W,H,NO_FLOW);
   rd::d8_flow_directions(dem, sd);
   rd::Array2D<int32_t> fm_ref, lab;
-  rd::resolve_flats_barnes(dem, sd, fm_ref, lab);
+  rd::get_flat_mask(dem, fm_ref, lab);
 
   // (B) label-free reconstruction over same-elevation adjacency.
   // High/low edges exactly as find_flat_edges: a LOW edge has flow and touches a same-elevation
@@ -61,16 +61,16 @@ int main(){
   for(int x=0;x<W;x++) for(int y=0;y<H;y++)
     for(int n=1;n<=8;n++){
       int nx=x+rd::d8x[n], ny=y+rd::d8y[n];
-      if(!dem.inGrid(nx,ny)) continue;
+      if(!dem.in_grid(nx,ny)) continue;
       if(sd(x,y)!=NO_FLOW && sd(nx,ny)==NO_FLOW && dem(nx,ny)==dem(x,y)){ low_edges.push_back({x,y}); break; }
       if(sd(x,y)==NO_FLOW && dem(x,y)<dem(nx,ny)){ high_edges.push_back({x,y}); break; }
     }
 
   const auto same_flat = [&](int x,int y,int nx,int ny){          // == "same flat label"
-    return dem.inGrid(nx,ny) && sd(nx,ny)==NO_FLOW && dem(nx,ny)==dem(x,y);
+    return dem.in_grid(nx,ny) && sd(nx,ny)==NO_FLOW && dem(nx,ny)==dem(x,y);
   };
 
-  // away_dist: multi-source min-BFS from high edges (richdem's BuildAwayGradient, label->elevation).
+  // away_dist: multi-source min-BFS from high edges (richdem's build_away_gradient, label->elevation).
   rd::Array2D<int32_t> away(W,H,0);
   { std::deque<rd::GridCell> q=high_edges; q.push_back({-1,-1}); int loops=1;
     while(q.size()!=1){ auto c=q.front(); q.pop_front();
@@ -82,11 +82,11 @@ int main(){
   rd::Array2D<int32_t> fh(W,H,0);
   for(int i=0;i<(int)fh.size();i++) fh(i)=away(i);
   for(bool changed=true; changed; ){ changed=false;
-    for(int x=0;x<W;x++) for(int y=0;y<H;y++){ if(dem.isNoData(x,y)) continue;
+    for(int x=0;x<W;x++) for(int y=0;y<H;y++){ if(dem.is_no_data(x,y)) continue;
       for(int n=1;n<=8;n++){ int nx=x+rd::d8x[n], ny=y+rd::d8y[n];
-        if(dem.inGrid(nx,ny) && dem(nx,ny)==dem(x,y) && fh(nx,ny)>fh(x,y)){ fh(x,y)=fh(nx,ny); changed=true; } } } }
+        if(dem.in_grid(nx,ny) && dem(nx,ny)==dem(x,y) && fh(nx,ny)>fh(x,y)){ fh(x,y)=fh(nx,ny); changed=true; } } } }
 
-  // towards + combine: mask = flat_height - away + 2*loops (richdem's BuildTowardsCombinedGradient).
+  // towards + combine: mask = flat_height - away + 2*loops (richdem's build_towards_combined_gradient).
   rd::Array2D<int32_t> mask(W,H,0);
   for(int i=0;i<(int)mask.size();i++) mask(i) = -away(i);
   { std::deque<rd::GridCell> q=low_edges; q.push_back({-1,-1}); int loops=1;
