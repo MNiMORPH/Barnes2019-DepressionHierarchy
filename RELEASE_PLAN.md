@@ -200,7 +200,7 @@ test joined `ctest` here without being built.
 
 | PR | what | shown by |
 |---|---|---|
-| r-barnes/richdem#111 | `-0.0` has the key of `0.0` in RichDEM's radix heap | RichDEM's hierarchy differed on 7,516 of 20,000 small maps with `-0.0` in them, and on none after |
+| r-barnes/richdem#111, **merged** 2026-12-29 (`2772692`) | `-0.0` has the key of `0.0` in RichDEM's radix heap | RichDEM's hierarchy differed on 7,516 of 20,000 small maps with `-0.0` in them, and on none after |
 | r-barnes/richdem#112 | RichDEM's tests are built by default only when it is the top-level project | a parent project's `ctest` lists its own test alone |
 | r-barnes/richdem#113 | the changelog names what became of `resolve_flats_barnes`, `d8_flow_flats` and `d8_flats_alter_dem` | changelog only |
 | r-barnes/richdem#114 | a bad label is an exception that can be caught (it ended the program); NaN outside the ocean is refused (it was taken in silently) | a test for each, failing without its commit |
