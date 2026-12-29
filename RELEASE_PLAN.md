@@ -61,7 +61,7 @@ as the 2019 manuscript's with notes of this work on top.
 | 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 (**set**) |
 | 7 | ties by the lower pit | a record of what was tried | **closed** as not planned |
 | 9 | a network caller without the raster code: the core apart from the raster front end | from WTM's notes | milestone 2.0 (set) |
-| 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name. Barnes agrees to taking it out (told by Andy, 2026-12-29); Fill-Spill-Merge needs rewriting with it. Not written on the issue | milestone 2.0 (set) |
+| 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name. Barnes agrees to taking it out (told by Andy, 2026-12-29); Fill-Spill-Merge needs rewriting with it. The decision is a comment on the issue, naming no one (2026-12-29) | milestone 2.0 (set) |
 
 Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
 
