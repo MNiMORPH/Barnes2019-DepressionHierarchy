@@ -108,7 +108,7 @@ int main(int argc, char **argv){
     std::cout<<"p Generating depression stats..."<<std::endl;
 
     std::ofstream fout(out_prefix+"-depstats.csv");
-    fout<<"pit_elev,out_elev,cell_count,dep_vol,water_vol,marginal_vol\n";
+    fout<<"pit_elev,out_elev,cell_count,dep_vol,marginal_vol\n";
     for(const auto &dep: deps){
       auto marginal_vol = dep.dep_vol;
       if(dep.lchild!=dh::NO_VALUE)
@@ -119,7 +119,6 @@ int main(int argc, char **argv){
           <<" "<<dep.out_elev
           <<" "<<dep.cell_count
           <<" "<<dep.dep_vol
-          <<" "<<dep.water_vol
           <<" "<<marginal_vol
           <<"\n";
     }

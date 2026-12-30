@@ -54,7 +54,7 @@ template<class Ar, class E>
 void serialize(Ar &ar, Depression<E> &d){
   ar(d.pit_cell, d.out_cell, d.parent, d.odep, d.geolink, d.pit_elev, d.out_elev,
      d.lchild, d.rchild, d.ocean_parent, d.ocean_linked, d.dep_label,
-     d.cell_count, d.dep_vol, d.water_vol, d.total_elevation);
+     d.cell_count, d.dep_vol, d.total_elevation);
 }
 template<class Ar, class E>
 void serialize(Ar &ar, FloodPlace<E> &p){ ar(p.from, p.cell, p.kind); }

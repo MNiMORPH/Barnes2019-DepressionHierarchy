@@ -94,9 +94,11 @@ struct Depression {
   //double dep_sum_elevations = 0;
   //Volume of the depression and its children. Used in the Water Level Equation (see below).
   double   dep_vol    = 0;
-  //Water currently contained within the depression. Used in the Water Level
-  //Equation (see below).
-  double   water_vol  = 0;
+  //The water in a depression is not kept here: the hierarchy describes the ground
+  //alone, and is the same for every state of the water. A model that fills
+  //depressions keeps its water in a record derived from this one, or in an array
+  //of its own with one number for each depression. (`water_vol` was here through
+  //version 1.0.)
 
   //Total elevation of cells contained with the depression and its children
   double total_elevation = 0;
@@ -313,7 +315,6 @@ std::ostream& operator<<(std::ostream &out, const DepressionHierarchy<elev_t> &d
 
     out<<"Id="<<root
        <<", dep_vol="<<dep.dep_vol
-       <<", water_vol="<<dep.water_vol
        <<", pit_cell="<<dep.pit_cell
        <<", out_cell="<<dep.out_cell
        <<", out_elev="<<dep.out_elev
