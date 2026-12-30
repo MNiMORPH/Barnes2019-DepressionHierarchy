@@ -2,9 +2,9 @@
 
 ## Unreleased: to be version 1.1
 
-Code written for version 1.0 compiles as it is: the call is the same (`GetDepressionHierarchy(dem, label, flowdirs)`) and a
-depression's record has the same fields. **What comes back differs wherever the ground ties**, and some input is now refused.
-See "Moving from 1.0" below.
+The call is the same (`GetDepressionHierarchy(dem, label, flowdirs)`), and code that only reads a hierarchy compiles as it is.
+**A depression's record no longer holds `water_vol`**, so code that fills depressions has to keep its water itself.
+**What comes back differs wherever the ground ties**, and some input is now refused. See "Moving from 1.0" below.
 
 ### Added
 
@@ -41,6 +41,12 @@ See "Moving from 1.0" below.
   programs still agree with the same code run on the whole map.
 - The elevation type is tested in single and in double precision.
 
+### Removed
+
+- **`water_vol` is out of a depression's record** (issue 8). The hierarchy describes the ground alone, and is the same object for
+  every state of the water: it can be built once, shared, and read by many. Nothing in this library read or wrote the field. The
+  `-depstats.csv` of `dephier_paper_tests.exe` loses the column, which was always 0.
+
 ### Faster
 
 - **The volumes on large maps.** Each cell climbed the tree a step at a time to the depression that holds it. On 100 million
@@ -62,7 +68,9 @@ See "Moving from 1.0" below.
 
 ### Moving from 1.0
 
-- Nothing in calling code has to change.
+- Code that only reads a hierarchy does not have to change.
+- Code that writes `water_vol` (Fill-Spill-Merge, or a model that fills depressions) keeps the water itself: in a record derived
+  from `Depression` that it passes to `ConstructHierarchy`, or in an array with one number for each depression.
 - Expect other results where elevations tie: which depression owns level ground, where the pit of a flat floor is, and the
   tree at sills of equal elevation. Rounded or integer elevations have many ties; `dephier_ties.exe` counts them.
 - Give the programs north-up rasters. Number a network's cells from north to south, and each row from west to east.
@@ -70,5 +78,4 @@ See "Moving from 1.0" below.
 
 ### Known
 
-- A record still holds `water_vol`, which a model writes into; whether it should is issue 8, for version 2.0.
 - The tiled build cuts a map into columns, and takes a full raster with an ocean, not a network with exits.
