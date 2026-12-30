@@ -1,8 +1,8 @@
 # Toward a release of the depression hierarchy: plan
 
-**STATUS: IN PROGRESS** toward version 1.1 (2026-12-28, branch `network-hierarchy`, code at `0a3796da`; local, not pushed)
+**STATUS: IN PROGRESS** (2026-12-30). `master` on GitHub is at `45e433f`: the whole of `network-hierarchy` with the port to RichDEM 3, fast-forwarded and pushed at Andy's word, with no tag and no release. `water_vol` is out of the record on the local branch `water-vol-out` (not pushed). WTM runs on the new hierarchy (Andy, 2026-12-29).
 
-**The next action:** WTM's trial (3a), which Andy starts; then his decisions in part 1 and his word for the release itself (part 7). Parts 2 to 4 do not wait for them, but for his word to start.
+**The next action:** Andy's word on the branch `water-vol-out` (push, and merge into `master`), and on the version number that follows from it (part 1). Then Fill-Spill-Merge, which Andy put after the hierarchy (2026-12-30): RichDEM's is offered as r-barnes/richdem#123, and WTM's own is the WTM session's.
 
 ## Where it stands
 
@@ -42,7 +42,26 @@ as the 2019 manuscript's with notes of this work on top.
 - **The open issues are gone through before the release** (table below).
 - **Authors: Barnes, Callaghan, Wickert.** The history of the repository names no one else.
 
+**`water_vol` is out of the record (2026-12-30, at Andy's word; branch `water-vol-out`, `eb3f522`).** Nothing in this library
+read or wrote it, so the change is the field, the copy of it that the MPI program sent between ranks, and a column of the
+paper tests' `depstats.csv` that was always 0. Checked on the branch against `master` (`45e433f`), both built fresh:
+
+| check | result |
+|---|---|
+| `ctest`, Release | 59 of 59 |
+| `tools/before_release.sh` | 0 of 281,125 maps fail |
+| `dephier.exe` before and after on 34 maps (the 30 fixtures and four maps of 6 to 25 million cells) | graph and sills files the same byte for byte; the 66 rasters the same in every cell, georeference, NoData, and type (as files they differ in the time and the build that RichDEM writes into them); one fixture without an ocean is refused by both |
+| stitch and MPI against serial, three maps of 12 to 25 million cells in 8 tiles | all match, flow directions included |
+| the MPI program on 100 million cells in 10 tiles | all match; 128.7 s, 10.0 GB |
+| thread sanitizer, four fixtures in 2 to 4 tiles | no race |
+
+The last two had not been rerun since the port to RichDEM 3. **This breaks a caller that writes `water_vol`**, which by the rule
+above is what a major version is for. So either 1.1 is tagged at `45e433f` and this is 2.0, or the one release that holds
+both is 2.0. Andy's to decide (below).
+
 **Still open:**
+
+0. **The version number**, now that `water_vol` is out: see the paragraph above.
 
 1. **Where the release lives**: on the MNiMORPH fork alone, or also offered upstream. And which repository the DOI badge in
    the README belongs to.
@@ -57,11 +76,11 @@ as the 2019 manuscript's with notes of this work on top.
 | 1 | flow directions on flats, distributed, in memory that goes with the boundary | done since July, by the record in `ENHANCEMENTS.md` (ENH-1) | **closed** 2026-12-28 |
 | 3 | the same depression for every cell of a flat, however the map is cut | done: a flat is decided once (`tools/dh_drainage.hpp`) | **closed** |
 | 4 | the replay of flats, rank by rank | obsolete: the replay is retired | **closed** |
-| 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | done locally (task 2g); close once pushed |
+| 5 | point the richdem submodule back at upstream once its fix is merged | **the fix was merged upstream** (r-barnes/richdem#100, 2026-12-02) | done and pushed (`45e433f`, 2026-12-30), with a comment on the issue; closing it is Andy's word |
 | 6 | the pit of a flat floor in the middle of it | a proposal; it would move every such pit | milestone 2.0 (**set**) |
 | 7 | ties by the lower pit | a record of what was tried | **closed** as not planned |
 | 9 | a network caller without the raster code: the core apart from the raster front end | from WTM's notes | milestone 2.0 (set) |
-| 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name. Barnes agrees to taking it out (told by Andy, 2026-12-29); Fill-Spill-Merge needs rewriting with it. The decision is a comment on the issue, naming no one (2026-12-29) | milestone 2.0 (set) |
+| 8 | should a record hold the water that is in it (`water_vol`)? | asked 2026-12-28, of no one by name. Barnes agrees to taking it out (told by Andy, 2026-12-29); Fill-Spill-Merge needs rewriting with it. The decision is a comment on the issue, naming no one (2026-12-29). **Done here** on the branch `water-vol-out` (2026-12-30) | milestone 2.0 (set); close once that branch is on `master` |
 
 Upstream (`r-barnes`) has three open issues of its own (2, 8, 9); they matter if the release is offered there.
 
@@ -189,7 +208,7 @@ ported to it: lower-case header names, the new names of `Array2D`'s methods, `re
 | Minneopa at three roundings and the two maps of 12 million cells, in 8 tiles, stitch and MPI | all match serial, flow directions included |
 | `tools/before_release.sh` | 0 of 281,125 maps fail |
 
-Not rerun on the ported code: the map of 100 million cells, and the thread sanitizer. Not measured: how far RichDEM 3's new
+The map of 100 million cells and the thread sanitizer were rerun on 2026-12-30, on the branch `water-vol-out` (part 1). Not measured: how far RichDEM 3's new
 D8 rule changes the directions that the tiled programs give to flats. **What it costs WTM:** WTM builds these headers
 with its own RichDEM, a RichDEM 2 (`4308687`), so its next step to these headers needs RichDEM 3 at the same time, and
 with it RichDEM 3's Fill-Spill-Merge. RichDEM's own tests are kept out of this build (`set(WITH_TESTS OFF)`): left on, its
@@ -223,6 +242,7 @@ on 2026-12-28 that it sounds good; he tells WTM, since this session does not wri
 
 ## 7. The release itself
 
-Each step needs Andy's word in the message that asks for it: merge `network-hierarchy` into `master` (no squash); push; the
+**Done 2026-12-30:** `network-hierarchy` is on `master` by fast-forward, and pushed; CI passed on it (59 of 59, and 6 of 6
+without GDAL). Each further step needs Andy's word in the message that asks for it: the
 version in `CMakeLists.txt`, `CITATION.cff`, and `CHANGELOG.md`; the annotated tag; release notes, approved; push the tag; the GitHub
 release, which is what a DOI is made from.
